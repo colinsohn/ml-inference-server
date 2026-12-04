@@ -10,3 +10,10 @@
 
 - Added `InferenceEngine::verify_onnx_json_topology` (`include/ml_inference/engine.hpp`, `src/engine.cpp`) verifying layer input/output dimensions, terminal `Softmax` node presence, and FNV-1a weight checksum parity against `artifacts/fraud_scorer_v1.onnx.json`.
 - Added `ActivationArena` counters (`peak_used_floats`, `reset_count`, `allocation_calls`, `heap_reallocations`) and a 5th C++17 unit test suite (`tests/test_engine.cpp`) verifying zero heap reallocations across repeated `forward_fused_into` passes.
+
+## December 4, 2026 — Days 4, 5 & 7: AOT Graph Pattern Fusion, Deadline-Aware Dynamic Batching & ARM NEON / AVX2 SIMD Micro-Kernels
+
+- Implemented Ahead-of-Time (AOT) graph pattern fusion pass (`InferenceEngine::compile_from_graph`, `ComputationGraph`, `FusionStats` in `include/ml_inference/engine.hpp` and `src/engine.cpp`) merging sequential `MatMul -> Add -> [LayerNorm] -> [Relu|Gelu]` nodes into cache-resident `LinearLayer` operators.
+- Implemented `DynamicBatcher` (`include/ml_inference/engine.hpp`, `src/engine.cpp`) with `max_batch_size`, `max_queue_delay_us` coalescing, expired-request overload shedding, and zero-reallocation `ActivationArena` batch execution.
+- Implemented hardware SIMD matrix-multiplication micro-kernels (`ARM_NEON` via `<arm_neon.h>`, `X86_AVX2` via `<immintrin.h>`, plus `SCALAR_4X_UNROLLED` fallback) with `simd_backend_name()` and numerical parity tests against `op_matmul_bias_scalar`.
+- Verified 7/7 C++17 unit test suites (`SIMD backend=ARM_NEON`), 2/2 Python-to-C++17 parity tests (`< 1e-6`), and 2/2 C++20 INT8 exporter tests passing; updated `reports/benchmark_day01.json` showing ARM NEON batch-32 throughput increasing to `1.525M items/sec` (`20.71 µs` `p50`, up `+46%` over scalar).

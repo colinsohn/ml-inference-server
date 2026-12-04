@@ -6,6 +6,12 @@
 #include <fstream>
 #include <stdexcept>
 
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+#elif defined(__AVX2__)
+#include <immintrin.h>
+#endif
+
 namespace ml_inference {
 
 namespace {
@@ -30,7 +36,17 @@ uint32_t fnv1a_hash_bytes(const void* ptr, std::size_t num_bytes, uint32_t seed 
 
 }  // namespace
 
-void op_matmul_bias(
+const char* simd_backend_name() noexcept {
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    return "ARM_NEON";
+#elif defined(__AVX2__)
+    return "X86_AVX2";
+#else
+    return "SCALAR_4X_UNROLLED";
+#endif
+}
+
+void op_matmul_bias_scalar(
     const float* input,
     std::size_t batch_size,
     std::size_t in_features,
@@ -65,6 +81,69 @@ void op_matmul_bias(
             y_row[o] = sum + (bias ? bias[o] : 0.0f);
         }
     }
+}
+
+void op_matmul_bias(
+    const float* input,
+    std::size_t batch_size,
+    std::size_t in_features,
+    const float* weights_out_major,
+    const float* bias,
+    std::size_t out_features,
+    float* output
+) {
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+    for (std::size_t b = 0; b < batch_size; ++b) {
+        const float* x_row = input + b * in_features;
+        float* y_row = output + b * out_features;
+
+        for (std::size_t o = 0; o < out_features; ++o) {
+            const float* w_row = weights_out_major + o * in_features;
+            float32x4_t vsum = vdupq_n_f32(0.0f);
+            std::size_t k = 0;
+            const std::size_t k_vec = (in_features / 4) * 4;
+            for (; k < k_vec; k += 4) {
+                float32x4_t vx = vld1q_f32(x_row + k);
+                float32x4_t vw = vld1q_f32(w_row + k);
+                vsum = vfmaq_f32(vsum, vx, vw);
+            }
+            float lane[4];
+            vst1q_f32(lane, vsum);
+            float sum = (lane[0] + lane[1]) + (lane[2] + lane[3]);
+            for (; k < in_features; ++k) {
+                sum += x_row[k] * w_row[k];
+            }
+            y_row[o] = sum + (bias ? bias[o] : 0.0f);
+        }
+    }
+#elif defined(__AVX2__)
+    for (std::size_t b = 0; b < batch_size; ++b) {
+        const float* x_row = input + b * in_features;
+        float* y_row = output + b * out_features;
+
+        for (std::size_t o = 0; o < out_features; ++o) {
+            const float* w_row = weights_out_major + o * in_features;
+            __m256 vsum = _mm256_setzero_ps();
+            std::size_t k = 0;
+            const std::size_t k_vec = (in_features / 8) * 8;
+            for (; k < k_vec; k += 8) {
+                __m256 vx = _mm256_loadu_ps(x_row + k);
+                __m256 vw = _mm256_loadu_ps(w_row + k);
+                vsum = _mm256_add_ps(vsum, _mm256_mul_ps(vx, vw));
+            }
+            alignas(32) float lane[8];
+            _mm256_storeu_ps(lane, vsum);
+            float sum = ((lane[0] + lane[1]) + (lane[2] + lane[3])) +
+                        ((lane[4] + lane[5]) + (lane[6] + lane[7]));
+            for (; k < in_features; ++k) {
+                sum += x_row[k] * w_row[k];
+            }
+            y_row[o] = sum + (bias ? bias[o] : 0.0f);
+        }
+    }
+#else
+    op_matmul_bias_scalar(input, batch_size, in_features, weights_out_major, bias, out_features, output);
+#endif
 }
 
 void op_layer_norm_inplace(
@@ -398,6 +477,211 @@ void InferenceEngine::verify_onnx_json_topology(const std::string& onnx_json_pat
             throw std::runtime_error("ONNX topology checksum mismatch against binary weights");
         }
     }
+}
+
+InferenceEngine InferenceEngine::compile_from_graph(const ComputationGraph& graph, FusionStats* stats) {
+    if (graph.nodes.empty()) {
+        throw std::invalid_argument("Cannot compile empty ComputationGraph");
+    }
+
+    FusionStats local_stats{};
+    local_stats.input_nodes = graph.nodes.size();
+
+    InferenceEngine engine;
+    std::size_t idx = 0;
+    const std::size_t n = graph.nodes.size();
+
+    while (idx < n) {
+        const auto& node = graph.nodes[idx];
+        if (node.op_type == "Softmax") {
+            if (idx + 1 != n) {
+                throw std::invalid_argument("Softmax node must be the terminal node in ComputationGraph");
+            }
+            if (engine.layers_.empty()) {
+                throw std::invalid_argument("Softmax cannot appear before any MatMul layer");
+            }
+            local_stats.has_terminal_softmax = true;
+            ++idx;
+            break;
+        }
+
+        if (node.op_type != "MatMul") {
+            throw std::invalid_argument("Expected MatMul head for fused linear block, got: " + node.op_type);
+        }
+
+        LinearLayer fused;
+        fused.in_features = node.in_features;
+        fused.out_features = node.out_features;
+        fused.weights = node.weights;
+        fused.bias.assign(node.out_features, 0.0f);
+        ++idx;
+
+        // Optional pattern match: Add (bias)
+        if (idx < n && graph.nodes[idx].op_type == "Add") {
+            const auto& add_node = graph.nodes[idx];
+            if (add_node.bias.size() != fused.out_features) {
+                throw std::invalid_argument("Fused Add node bias dimension mismatch");
+            }
+            fused.bias = add_node.bias;
+            ++local_stats.fused_bias_ops;
+            ++local_stats.eliminated_intermediate_tensors;
+            ++idx;
+        }
+
+        // Optional pattern match: LayerNorm
+        if (idx < n && graph.nodes[idx].op_type == "LayerNorm") {
+            const auto& ln_node = graph.nodes[idx];
+            if (ln_node.gamma.size() != fused.out_features || ln_node.beta.size() != fused.out_features) {
+                throw std::invalid_argument("Fused LayerNorm parameter dimension mismatch");
+            }
+            fused.has_layer_norm = true;
+            fused.ln_gamma = ln_node.gamma;
+            fused.ln_beta = ln_node.beta;
+            ++local_stats.fused_layernorm_ops;
+            ++local_stats.eliminated_intermediate_tensors;
+            ++idx;
+        }
+
+        // Optional pattern match: Relu or Gelu
+        if (idx < n && (graph.nodes[idx].op_type == "Relu" || graph.nodes[idx].op_type == "Gelu")) {
+            const auto& act_node = graph.nodes[idx];
+            fused.activation = (act_node.op_type == "Relu") ? ActivationType::RELU : ActivationType::GELU;
+            ++local_stats.fused_activation_ops;
+            ++local_stats.eliminated_intermediate_tensors;
+            ++idx;
+        }
+
+        engine.add_layer(std::move(fused));
+        ++local_stats.fused_layers;
+    }
+
+    if (!local_stats.has_terminal_softmax) {
+        throw std::invalid_argument("ComputationGraph missing terminal Softmax node");
+    }
+
+    engine.checksum_ = graph.checksum;
+    if (stats != nullptr) {
+        *stats = local_stats;
+    }
+    return engine;
+}
+
+DynamicBatcher::DynamicBatcher(
+    const InferenceEngine& engine,
+    std::size_t max_batch_size,
+    uint64_t max_queue_delay_us,
+    std::size_t arena_capacity_floats
+)
+    : engine_(engine),
+      max_batch_size_(max_batch_size),
+      max_queue_delay_us_(max_queue_delay_us),
+      arena_(arena_capacity_floats) {
+    if (max_batch_size_ == 0) {
+        throw std::invalid_argument("max_batch_size must be >= 1");
+    }
+}
+
+void DynamicBatcher::enqueue(BatchRequest request) {
+    if (request.features.size() != engine_.input_dim()) {
+        throw std::invalid_argument("BatchRequest feature vector dimension mismatch");
+    }
+    queue_.push_back(std::move(request));
+    ++requests_submitted_;
+}
+
+std::vector<BatchResponse> DynamicBatcher::flush_due(uint64_t current_time_us, bool force_all) {
+    std::vector<BatchResponse> responses;
+    if (queue_.empty()) {
+        return responses;
+    }
+
+    // Check if queue trigger condition is met: either full batch, oldest request reached deadline, or force_all
+    const uint64_t oldest_arrival = queue_.front().arrival_time_us;
+    const bool deadline_reached = (current_time_us >= oldest_arrival) &&
+                                  ((current_time_us - oldest_arrival) >= max_queue_delay_us_);
+    if (!force_all && queue_.size() < max_batch_size_ && !deadline_reached) {
+        return responses;
+    }
+
+    std::size_t cursor = 0;
+    const std::size_t in_dim = engine_.input_dim();
+    const std::size_t out_dim = engine_.output_dim();
+
+    while (cursor < queue_.size()) {
+        std::vector<const BatchRequest*> active_batch;
+        active_batch.reserve(max_batch_size_);
+
+        while (cursor < queue_.size() && active_batch.size() < max_batch_size_) {
+            const auto& req = queue_[cursor];
+            ++cursor;
+            const uint64_t wait_us = (current_time_us >= req.arrival_time_us)
+                                         ? (current_time_us - req.arrival_time_us)
+                                         : 0;
+            if (wait_us > max_queue_delay_us_) {
+                BatchResponse shed_resp;
+                shed_resp.request_id = req.request_id;
+                shed_resp.shed_due_to_deadline = true;
+                shed_resp.queue_wait_us = wait_us;
+                responses.push_back(std::move(shed_resp));
+                ++requests_shed_;
+                continue;
+            }
+            active_batch.push_back(&req);
+        }
+
+        if (active_batch.empty()) {
+            continue;
+        }
+
+        Tensor batch_in(active_batch.size(), in_dim);
+        for (std::size_t r = 0; r < active_batch.size(); ++r) {
+            std::memcpy(
+                batch_in.data.data() + r * in_dim,
+                active_batch[r]->features.data(),
+                in_dim * sizeof(float)
+            );
+        }
+
+        Tensor batch_out(active_batch.size(), out_dim);
+        engine_.forward_fused_into(batch_in, batch_out, arena_);
+        ++batches_executed_;
+
+        for (std::size_t r = 0; r < active_batch.size(); ++r) {
+            const auto* req = active_batch[r];
+            BatchResponse resp;
+            resp.request_id = req->request_id;
+            resp.shed_due_to_deadline = false;
+            resp.queue_wait_us = (current_time_us >= req->arrival_time_us)
+                                     ? (current_time_us - req->arrival_time_us)
+                                     : 0;
+            resp.probabilities.assign(
+                batch_out.data.begin() + static_cast<std::ptrdiff_t>(r * out_dim),
+                batch_out.data.begin() + static_cast<std::ptrdiff_t>((r + 1) * out_dim)
+            );
+            responses.push_back(std::move(resp));
+            ++requests_completed_;
+        }
+
+        if (!force_all && (queue_.size() - cursor) < max_batch_size_) {
+            break;
+        }
+    }
+
+    queue_.erase(queue_.begin(), queue_.begin() + static_cast<std::ptrdiff_t>(cursor));
+    return responses;
+}
+
+BatchExecutionSummary DynamicBatcher::summary() const noexcept {
+    BatchExecutionSummary s{};
+    s.requests_submitted = requests_submitted_;
+    s.requests_completed = requests_completed_;
+    s.requests_shed = requests_shed_;
+    s.batches_executed = batches_executed_;
+    s.mean_batch_size = batches_executed_ > 0
+                            ? static_cast<double>(requests_completed_) / static_cast<double>(batches_executed_)
+                            : 0.0;
+    s.arena_heap_reallocations = arena_.heap_reallocations();
+    return s;
 }
 
 }  // namespace ml_inference

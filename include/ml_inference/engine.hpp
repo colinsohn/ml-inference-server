@@ -93,11 +93,41 @@ struct LinearLayer {
     std::vector<float> ln_beta;
 };
 
+struct GraphNode {
+    std::string name;
+    std::string op_type;  // "MatMul", "Add", "LayerNorm", "Relu", "Gelu", "Softmax"
+    std::size_t in_features{0};
+    std::size_t out_features{0};
+    std::vector<float> weights;
+    std::vector<float> bias;
+    std::vector<float> gamma;
+    std::vector<float> beta;
+};
+
+struct ComputationGraph {
+    std::vector<GraphNode> nodes;
+    uint32_t checksum{0};
+};
+
+struct FusionStats {
+    std::size_t input_nodes{0};
+    std::size_t fused_layers{0};
+    std::size_t eliminated_intermediate_tensors{0};
+    std::size_t fused_bias_ops{0};
+    std::size_t fused_layernorm_ops{0};
+    std::size_t fused_activation_ops{0};
+    bool has_terminal_softmax{false};
+};
+
 class InferenceEngine {
 public:
     InferenceEngine() = default;
 
     static InferenceEngine load_from_binary(const std::string& path);
+
+    // Ahead-of-Time (AOT) graph pattern fusion pass: merges sequential
+    // MatMul -> Add -> [LayerNorm] -> [Relu|Gelu] nodes into cache-resident LinearLayers
+    static InferenceEngine compile_from_graph(const ComputationGraph& graph, FusionStats* stats = nullptr);
 
     void add_layer(LinearLayer layer);
 
@@ -122,6 +152,18 @@ private:
 };
 
 // Standalone operator primitives exposed for unit testing
+const char* simd_backend_name() noexcept;
+
+void op_matmul_bias_scalar(
+    const float* input,
+    std::size_t batch_size,
+    std::size_t in_features,
+    const float* weights_out_major,
+    const float* bias,
+    std::size_t out_features,
+    float* output
+);
+
 void op_matmul_bias(
     const float* input,
     std::size_t batch_size,
@@ -144,5 +186,56 @@ void op_layer_norm_inplace(
 void op_relu_inplace(float* data, std::size_t count);
 void op_gelu_inplace(float* data, std::size_t count);
 void op_softmax_inplace(float* data, std::size_t batch_size, std::size_t classes);
+
+struct BatchRequest {
+    uint64_t request_id{0};
+    uint64_t arrival_time_us{0};
+    std::vector<float> features;
+};
+
+struct BatchResponse {
+    uint64_t request_id{0};
+    bool shed_due_to_deadline{false};
+    uint64_t queue_wait_us{0};
+    std::vector<float> probabilities;
+};
+
+struct BatchExecutionSummary {
+    std::size_t requests_submitted{0};
+    std::size_t requests_completed{0};
+    std::size_t requests_shed{0};
+    std::size_t batches_executed{0};
+    double mean_batch_size{0.0};
+    std::size_t arena_heap_reallocations{0};
+};
+
+class DynamicBatcher {
+public:
+    DynamicBatcher(
+        const InferenceEngine& engine,
+        std::size_t max_batch_size = 16,
+        uint64_t max_queue_delay_us = 2000,
+        std::size_t arena_capacity_floats = 262144
+    );
+
+    void enqueue(BatchRequest request);
+
+    // Coalesce pending requests under max_batch_size and max_queue_delay_us at current_time_us,
+    // shed expired requests, and execute fused batch inference on the worker arena.
+    std::vector<BatchResponse> flush_due(uint64_t current_time_us, bool force_all = false);
+
+    BatchExecutionSummary summary() const noexcept;
+
+private:
+    const InferenceEngine& engine_;
+    std::size_t max_batch_size_;
+    uint64_t max_queue_delay_us_;
+    ActivationArena arena_;
+    std::vector<BatchRequest> queue_;
+    std::size_t requests_submitted_{0};
+    std::size_t requests_completed_{0};
+    std::size_t requests_shed_{0};
+    std::size_t batches_executed_{0};
+};
 
 }  // namespace ml_inference

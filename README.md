@@ -58,16 +58,16 @@ python3 -B scripts/build_and_test.py
 
 ## Reproducible C++17 Performance Benchmark ([`reports/benchmark_day01.json`](reports/benchmark_day01.json))
 
-Measured on Apple Silicon (`arm64`, `Apple clang 21.0.0 -std=c++17 -O3`, `3,000` timed iterations per batch size after `200` warmup iterations):
+Measured on Apple Silicon (`arm64`, `Apple clang 21.0.0 -std=c++17 -O3`, `SIMD backend = ARM_NEON`, `3,000` timed iterations per batch size after `200` warmup iterations):
 
-| Batch Size | Fused Arena `p50` (µs) | Fused Arena `p95` (µs) | Fused Arena `p99` (µs) | Fused Throughput (items/s) | Unfused Baseline `mean` (µs) | Arena Speedup (`bs=1`) | Arena Memory Used (floats) |
+| Batch Size | Fused Arena `p50` (µs) | Fused Arena `p95` (µs) | Fused Arena `p99` (µs) | Fused Throughput (items/s) | Unfused Baseline `mean` (µs) | Arena Speedup | Arena Memory Used (floats) |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| **1** | **1.041 µs** | **1.083 µs** | **1.084 µs** | **951,009.7 /s** | 1.159 µs | **1.13x** | 96 (`384 B`) |
-| **8** | **8.084 µs** | **8.542 µs** | **10.792 µs** | **973,273.8 /s** | 8.422 µs | **1.03x** | 768 (`3.0 KB`) |
-| **16** | **15.834 µs** | **20.792 µs** | **22.630 µs** | **970,801.8 /s** | 15.964 µs | 0.97x | 1,536 (`6.0 KB`) |
-| **32** | **31.625 µs** | **33.875 µs** | **36.417 µs** | **1,001,164.6 /s** | 31.523 µs | 0.99x | 3,072 (`12.0 KB`) |
-| **64** | **65.667 µs** | **69.000 µs** | **76.501 µs** | **965,941.1 /s** | 63.553 µs | 0.96x | 6,144 (`24.0 KB`) |
+| **1** | **1.125 µs** | **1.125 µs** | **1.209 µs** | **862,089.5 /s** | 1.167 µs | **1.04x** | 96 (`384 B`) |
+| **8** | **6.750 µs** | **7.875 µs** | **8.000 µs** | **1,142,993.2 /s** | 5.726 µs | 0.82x | 768 (`3.0 KB`) |
+| **16** | **10.917 µs** | **11.167 µs** | **13.293 µs** | **1,466,649.0 /s** | 10.240 µs | 0.94x | 1,536 (`6.0 KB`) |
+| **32** | **20.708 µs** | **22.000 µs** | **27.502 µs** | **1,524,597.0 /s** | 19.631 µs | 0.94x | 3,072 (`12.0 KB`) |
+| **64** | **42.791 µs** | **48.752 µs** | **57.794 µs** | **1,474,120.4 /s** | 41.482 µs | 0.96x | 6,144 (`24.0 KB`) |
 
 ### Key Engineering Findings
-- **Sub-Microsecond Single-Item Latency (`~1.04 µs` `p50`)**: For real-time online scoring (`batch_size = 1` and `8`), eliminating per-layer `std::vector<float>` heap allocations via `ActivationArena` and fusing bias addition reduces mean latency by **12.6%** (`1.029 µs` vs. `1.159 µs`) and sustains **>950,000 inferences/sec** on a single CPU thread using only **384 bytes** of arena memory.
-- **Amortized Allocation at Larger Batch Sizes (`batch_size >= 16`)**: Once batch compute time exceeds `~15 µs`, the 3 heap allocations per forward pass represent `< 2%` of total execution time, and performance becomes dominated by matrix-matrix multiply throughput (`~1.0M items/sec`), motivating the **Day 7 SIMD register-tiled GEMM kernel** and **Day 8 INT8 symmetric weight quantization** milestones on the [21-day roadmap](ROADMAP.md).
+- **ARM NEON SIMD Batch Throughput (`1.525M items/sec` at `batch_size = 32`)**: Adding compile-time `ARM_NEON` / `X86_AVX2` FMA vectorization (`vfmaq_f32`) cut `batch_size = 32` `p50` latency from `31.63 µs` down to **`20.71 µs`** (+46% throughput gain) and `batch_size = 64` `p50` latency from `65.67 µs` down to **`42.79 µs`** (+43% throughput gain).
+- **Zero-Allocation Hot Path & Dynamic Batching**: `ActivationArena` sustains `0` heap reallocations across repeated forward passes and inside `DynamicBatcher`, which coalesces requests under `max_batch_size` / `max_queue_delay_us` and sheds expired requests cleanly.
