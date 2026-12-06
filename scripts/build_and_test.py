@@ -52,6 +52,17 @@ def main() -> int:
         check=True,
     )
 
+    print("\n=== 1b. Building and Testing Bounded Worker Pool ===")
+    worker_test_bin = BUILD_DIR / "test_worker_pool"
+    subprocess.run(
+        common_flags + ["-pthread", str(ROOT_DIR / "src/engine.cpp"),
+                        str(ROOT_DIR / "src/worker_pool.cpp"),
+                        str(ROOT_DIR / "tests/test_worker_pool.cpp"), "-o", str(worker_test_bin)],
+        check=True,
+    )
+    subprocess.run([str(worker_test_bin)], check=True, timeout=60)
+    subprocess.run([str(worker_test_bin), "--benchmark"], check=True, timeout=60)
+
     print("\n=== 2. Exporting Model Weights, ONNX Spec & Golden Validation Vectors ===")
     sys.path.insert(0, str(ROOT_DIR))
     from python.export_model import export_artifacts
