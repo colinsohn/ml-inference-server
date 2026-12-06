@@ -1,0 +1,30 @@
+{
+  "requests": 16384,
+  "rows_per_request": 32,
+  "workers": 4,
+  "queue_capacity": 256,
+  "model_dims": [
+    16,
+    32,
+    4
+  ],
+  "wall_seconds": 0.0534646,
+  "items_per_second": 9806260.0,
+  "completed": 16384,
+  "peak_active": 4,
+  "peak_queued": 108,
+  "arena_heap_reallocations": 0,
+  "max_absolute_parity_tolerance": 1e-06,
+  "simd_backend": "SCALAR_4X_UNROLLED",
+  "benchmark": "bounded-worker-pool-deterministic-smoke",
+  "format_version": 1,
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "machine": "x86_64",
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "flags": "-std=c++17 -O3 -Wall -Wextra -pthread"
+  },
+  "scope": "64 waves of 256 requests; deterministic 16->32->4 two-layer model; includes submission, collection, parity verification and joins; excludes pool startup; no network I/O; not production capacity or comparable to fraud-scorer benchmarks",
+  "input_constant": 0.5,
+  "parity_reference": "serial InferenceEngine::forward_fused on same model/input"
+}
