@@ -1,10 +1,19 @@
 #pragma once
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdint>
+#include <deque>
 #include <fstream>
+#include <future>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace ml_inference {
@@ -236,6 +245,105 @@ private:
     std::size_t requests_completed_{0};
     std::size_t requests_shed_{0};
     std::size_t batches_executed_{0};
+};
+
+// Thread-safe model registry supporting atomic zero-downtime model hot-reloads
+class ModelRegistry {
+public:
+    void register_model(const std::string& name, std::shared_ptr<const InferenceEngine> engine);
+    std::shared_ptr<const InferenceEngine> get_model(const std::string& name) const;
+    std::vector<std::string> list_models() const;
+
+private:
+    mutable std::mutex mu_;
+    std::unordered_map<std::string, std::shared_ptr<const InferenceEngine>> models_;
+};
+
+enum class WorkerStatus : uint8_t {
+    OK = 0,
+    OVERLOAD_SHED = 1,
+    DEADLINE_EXCEEDED = 2,
+    INVALID_INPUT = 3,
+    MODEL_NOT_FOUND = 4
+};
+
+struct WorkerResult {
+    WorkerStatus status{WorkerStatus::OK};
+    std::vector<float> probabilities;
+    std::size_t predicted_class{0};
+    double latency_us{0.0};
+    std::string error_message;
+};
+
+struct WorkerPoolMetrics {
+    uint64_t requests_submitted{0};
+    uint64_t requests_completed{0};
+    uint64_t requests_shed_overload{0};
+    uint64_t requests_shed_deadline{0};
+    std::size_t num_workers{0};
+    std::size_t max_queue_depth{0};
+    std::size_t current_queue_depth{0};
+    uint64_t total_arena_heap_reallocations{0};
+};
+
+// Multi-model bounded serving pool backed by ModelRegistry with per-worker ActivationArenas,
+// deadline cancellation, and queue-depth / estimated-delay admission control.
+class ModelServingPool {
+public:
+    ModelServingPool(
+        std::shared_ptr<ModelRegistry> registry,
+        std::size_t num_workers = 4,
+        std::size_t max_queue_depth = 64,
+        std::size_t per_worker_arena_floats = 262144
+    );
+    ~ModelServingPool();
+
+    ModelServingPool(const ModelServingPool&) = delete;
+    ModelServingPool& operator=(const ModelServingPool&) = delete;
+
+    WorkerResult submit_sync(
+        const std::string& model_name,
+        const std::vector<float>& features,
+        uint64_t timeout_us = 50000
+    );
+
+    std::future<WorkerResult> submit_async(
+        const std::string& model_name,
+        std::vector<float> features,
+        uint64_t timeout_us = 50000
+    );
+
+    WorkerPoolMetrics metrics() const noexcept;
+    void shutdown();
+
+private:
+    struct PendingTask {
+        std::shared_ptr<const InferenceEngine> engine;
+        std::vector<float> features;
+        std::chrono::steady_clock::time_point submitted_at;
+        std::chrono::steady_clock::time_point deadline;
+        std::promise<WorkerResult> promise;
+    };
+
+    void worker_loop(std::size_t worker_idx);
+
+    std::shared_ptr<ModelRegistry> registry_;
+    std::size_t num_workers_;
+    std::size_t max_queue_depth_;
+    std::size_t per_worker_arena_floats_;
+
+    mutable std::mutex mu_;
+    std::condition_variable cv_;
+    std::deque<PendingTask> queue_;
+    bool stopping_{false};
+    double ema_exec_us_{50.0};
+
+    std::vector<std::thread> workers_;
+    std::atomic<uint64_t> requests_submitted_{0};
+    std::atomic<uint64_t> requests_completed_{0};
+    std::atomic<uint64_t> requests_shed_overload_{0};
+    std::atomic<uint64_t> requests_shed_deadline_{0};
+    std::atomic<uint64_t> total_arena_heap_reallocations_{0};
 };
 
 }  // namespace ml_inference

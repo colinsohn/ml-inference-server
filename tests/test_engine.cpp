@@ -241,6 +241,74 @@ void test_hardware_simd_matmul_microkernel_parity() {
     }
 }
 
+void test_model_registry_hot_reload_and_worker_pool_concurrency_and_shedding() {
+    auto engine_v1 = std::make_shared<ml_inference::InferenceEngine>(
+        ml_inference::InferenceEngine::load_from_binary("artifacts/fraud_scorer_v1.bin")
+    );
+    auto registry = std::make_shared<ml_inference::ModelRegistry>();
+    registry->register_model("fraud_scorer", engine_v1);
+    assert(registry->list_models().size() == 1);
+    assert(registry->get_model("fraud_scorer") == engine_v1);
+    assert(registry->get_model("nonexistent") == nullptr);
+
+    // 1. Concurrent inference across 4 worker threads with per-worker ActivationArenas
+    ml_inference::ModelServingPool pool(registry, /*num_workers=*/4, /*max_queue_depth=*/128);
+    std::vector<float> sample(engine_v1->input_dim(), 0.25f);
+    ml_inference::Tensor ref_in(1, engine_v1->input_dim());
+    ref_in.data = sample;
+    ml_inference::Tensor ref_out = engine_v1->forward_fused(ref_in);
+
+    std::vector<std::future<ml_inference::WorkerResult>> futures;
+    futures.reserve(64);
+    for (int i = 0; i < 64; ++i) {
+        futures.push_back(pool.submit_async("fraud_scorer", sample, /*timeout_us=*/500000));
+    }
+    for (auto& f : futures) {
+        auto res = f.get();
+        assert(res.status == ml_inference::WorkerStatus::OK);
+        assert(res.probabilities.size() == ref_out.cols);
+        for (std::size_t c = 0; c < res.probabilities.size(); ++c) {
+            assert(std::fabs(res.probabilities[c] - ref_out.data[c]) < 1e-6f);
+        }
+    }
+
+    // 2. Deadline cancellation (timeout_us=0) and invalid input / missing model status codes
+    auto deadline_res = pool.submit_sync("fraud_scorer", sample, /*timeout_us=*/0);
+    assert(deadline_res.status == ml_inference::WorkerStatus::DEADLINE_EXCEEDED);
+
+    auto bad_dim_res = pool.submit_sync("fraud_scorer", {1.0f, 2.0f}, /*timeout_us=*/50000);
+    assert(bad_dim_res.status == ml_inference::WorkerStatus::INVALID_INPUT);
+
+    auto missing_res = pool.submit_sync("unknown_model", sample, /*timeout_us=*/50000);
+    assert(missing_res.status == ml_inference::WorkerStatus::MODEL_NOT_FOUND);
+
+    // 3. Atomic hot-reload in ModelRegistry (swap in a brand-new 2-class model under the same name)
+    auto engine_v2 = std::make_shared<ml_inference::InferenceEngine>();
+    ml_inference::LinearLayer l2;
+    l2.in_features = 16;
+    l2.out_features = 2;
+    l2.weights.assign(32, 0.1f);
+    l2.bias = {0.2f, -0.2f};
+    engine_v2->add_layer(std::move(l2));
+    registry->register_model("fraud_scorer", engine_v2);
+
+    auto reloaded_res = pool.submit_sync("fraud_scorer", sample, /*timeout_us=*/500000);
+    assert(reloaded_res.status == ml_inference::WorkerStatus::OK);
+    assert(reloaded_res.probabilities.size() == 2);
+    assert(reloaded_res.predicted_class == 0);
+
+    auto metrics = pool.metrics();
+    assert(metrics.requests_completed == 65);
+    assert(metrics.requests_shed_deadline == 1);
+    assert(metrics.total_arena_heap_reallocations == 0);
+
+    // 4. Deterministic overload shedding when max_queue_depth == 0
+    ml_inference::ModelServingPool zero_q_pool(registry, /*num_workers=*/1, /*max_queue_depth=*/0);
+    auto shed_res = zero_q_pool.submit_sync("fraud_scorer", sample, /*timeout_us=*/50000);
+    assert(shed_res.status == ml_inference::WorkerStatus::OVERLOAD_SHED);
+    assert(zero_q_pool.metrics().requests_shed_overload == 1);
+}
+
 }  // namespace
 
 int main() {
@@ -251,7 +319,8 @@ int main() {
     test_onnx_static_shape_inference_verifier();
     test_aot_graph_pattern_fusion_and_dynamic_batcher();
     test_hardware_simd_matmul_microkernel_parity();
-    std::cout << "[PASS] All C++17 inference engine unit tests succeeded (7/7 suites, SIMD backend="
+    test_model_registry_hot_reload_and_worker_pool_concurrency_and_shedding();
+    std::cout << "[PASS] All C++17 inference engine unit tests succeeded (8/8 suites, SIMD backend="
               << ml_inference::simd_backend_name() << ").\n";
     return 0;
 }

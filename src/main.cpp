@@ -1,11 +1,14 @@
 #include "ml_inference/engine.hpp"
+#include "ml_inference/http_server.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <csignal>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <sstream>
@@ -13,6 +16,42 @@
 #include <vector>
 
 namespace {
+
+ml_inference::HttpInferenceServer* g_active_server = nullptr;
+
+void handle_stop_signal(int /*sig*/) {
+    if (g_active_server != nullptr) {
+        g_active_server->stop();
+    }
+}
+
+int run_serve(
+    const std::string& model_path,
+    const std::string& model_name,
+    uint16_t port,
+    std::size_t num_workers,
+    std::size_t max_queue_depth
+) {
+    auto engine = std::make_shared<ml_inference::InferenceEngine>(
+        ml_inference::InferenceEngine::load_from_binary(model_path)
+    );
+    auto registry = std::make_shared<ml_inference::ModelRegistry>();
+    registry->register_model(model_name, engine);
+
+    auto pool = std::make_shared<ml_inference::ModelServingPool>(
+        registry, num_workers, max_queue_depth
+    );
+    ml_inference::HttpInferenceServer server(registry, pool, port);
+    g_active_server = &server;
+    std::signal(SIGINT, handle_stop_signal);
+    std::signal(SIGTERM, handle_stop_signal);
+
+    const uint16_t bound = server.start_listening();
+    std::cout << "LISTENING 127.0.0.1:" << bound << std::endl;
+    server.serve_forever();
+    g_active_server = nullptr;
+    return 0;
+}
 
 double percentile(const std::vector<double>& sorted_us, double pct) {
     if (sorted_us.empty()) {
@@ -196,7 +235,8 @@ int main(int argc, char** argv) {
     if (argc < 3) {
         std::cerr << "Usage:\n"
                   << "  ml-infer-cli predict <model.bin> <input.bin> [output.json]\n"
-                  << "  ml-infer-cli benchmark <model.bin> [iterations] [output.json]\n";
+                  << "  ml-infer-cli benchmark <model.bin> [iterations] [output.json]\n"
+                  << "  ml-infer-cli serve <model.bin> [model_name] [port] [workers] [max_queue_depth]\n";
         return 1;
     }
 
@@ -217,6 +257,14 @@ int main(int argc, char** argv) {
         const int iterations = argc >= 4 ? std::stoi(argv[3]) : 2500;
         const std::string output_json = argc >= 5 ? argv[4] : "";
         return run_benchmark(model_path, iterations, output_json);
+    }
+
+    if (mode == "serve") {
+        const std::string model_name = argc >= 4 ? argv[3] : "fraud_scorer";
+        const auto port = static_cast<uint16_t>(argc >= 5 ? std::stoi(argv[4]) : 8080);
+        const auto workers = static_cast<std::size_t>(argc >= 6 ? std::stoul(argv[5]) : 4);
+        const auto max_q = static_cast<std::size_t>(argc >= 7 ? std::stoul(argv[6]) : 64);
+        return run_serve(model_path, model_name, port, workers, max_q);
     }
 
     std::cerr << "Unknown mode: " << mode << "\n";

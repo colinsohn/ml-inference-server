@@ -38,6 +38,9 @@ python3 -B scripts/build_and_test.py
 
 # 3. Run the C++17 latency and operator-fusion benchmark across batch sizes 1..64
 ./build/ml-infer-cli benchmark artifacts/fraud_scorer_v1.bin 3000 reports/benchmark_day01.json
+
+# 4. Launch the loopback HTTP/1.1 inference server (127.0.0.1:8080, 4 worker threads, max queue depth 64)
+./build/ml-infer-cli serve artifacts/fraud_scorer_v1.bin fraud_scorer 8080 4 64
 ```
 
 ---
@@ -71,6 +74,7 @@ Measured on Apple Silicon (`arm64`, `Apple clang 21.0.0 -std=c++17 -O3`, `SIMD b
 ### Key Engineering Findings
 - **ARM NEON SIMD Batch Throughput (`1.525M items/sec` at `batch_size = 32`)**: Adding compile-time `ARM_NEON` / `X86_AVX2` FMA vectorization (`vfmaq_f32`) cut `batch_size = 32` `p50` latency from `31.63 µs` down to **`20.71 µs`** (+46% throughput gain) and `batch_size = 64` `p50` latency from `65.67 µs` down to **`42.79 µs`** (+43% throughput gain).
 - **Zero-Allocation Hot Path & Dynamic Batching**: `ActivationArena` sustains `0` heap reallocations across repeated forward passes and inside `DynamicBatcher`, which coalesces requests under `max_batch_size` / `max_queue_delay_us` and sheds expired requests cleanly.
+- **Multi-Model HTTP/1.1 Serving, Admission Control & Sanitizer Verification**: `ModelRegistry` provides zero-downtime `std::shared_ptr<const InferenceEngine>` model hot-reloads behind `ModelServingPool` (one dedicated `ActivationArena` per worker with `0` steady-state heap reallocations, queue-depth + EMA delay overload shedding returning `503`, and deadline shedding returning `504`). `HttpInferenceServer` (`ml-infer-cli serve`) serves loopback-only `127.0.0.1` HTTP/1.1 (`POST /v1/models/<name>:predict`, `GET /healthz`, Prometheus `GET /metrics`, 64 KiB body cap) verified to `< 1e-6` vs. PyTorch golden outputs over TCP, and both `test_engine` (8/8 suites) and `test_worker_pool` (7/7 suites) pass under `-fsanitize=address,undefined` (`ASan`/`UBSan`).
 
 ## Bounded worker pool and cooperative cancellation
 
@@ -112,10 +116,10 @@ joins all workers. Repeated/concurrent shutdown calls are serialized; destructio
 also shuts down. Inference exceptions become request failures and do not kill the
 worker. Callers must stop using the object before its destruction.
 
-The unified build runs seven worker-pool suites, including concurrent producers,
-serial numerical parity, overload, deadline expiry, live cancellation/shutdown,
-exception isolation, and future resolution. Reproduce the deterministic local
-smoke benchmark with `./build/test_worker_pool --benchmark`; the separately scoped
-measurement is in [`reports/worker_pool_smoke.json`](reports/worker_pool_smoke.json).
+The unified build runs seven worker-pool suites (under both `-O3` and `ASan`/`UBSan`),
+including concurrent producers, serial numerical parity, overload, deadline expiry,
+live cancellation/shutdown, exception isolation, and future resolution. Reproduce the
+deterministic local smoke benchmark with `./build/test_worker_pool --benchmark`; the
+separately scoped measurement is in [`reports/worker_pool_smoke.json`](reports/worker_pool_smoke.json).
 Its tiny synthetic model and lack of network I/O make it unsuitable for comparison
 with the existing fraud-scorer or production-server throughput reports.

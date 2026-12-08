@@ -684,4 +684,241 @@ BatchExecutionSummary DynamicBatcher::summary() const noexcept {
     return s;
 }
 
+void ModelRegistry::register_model(
+    const std::string& name,
+    std::shared_ptr<const InferenceEngine> engine
+) {
+    if (name.empty() || !engine) {
+        throw std::invalid_argument("Model name must be non-empty and engine must be non-null");
+    }
+    std::lock_guard<std::mutex> lock(mu_);
+    models_[name] = std::move(engine);
+}
+
+std::shared_ptr<const InferenceEngine> ModelRegistry::get_model(const std::string& name) const {
+    std::lock_guard<std::mutex> lock(mu_);
+    auto it = models_.find(name);
+    return it == models_.end() ? nullptr : it->second;
+}
+
+std::vector<std::string> ModelRegistry::list_models() const {
+    std::lock_guard<std::mutex> lock(mu_);
+    std::vector<std::string> names;
+    names.reserve(models_.size());
+    for (const auto& kv : models_) {
+        names.push_back(kv.first);
+    }
+    std::sort(names.begin(), names.end());
+    return names;
+}
+
+ModelServingPool::ModelServingPool(
+    std::shared_ptr<ModelRegistry> registry,
+    std::size_t num_workers,
+    std::size_t max_queue_depth,
+    std::size_t per_worker_arena_floats
+)
+    : registry_(std::move(registry)),
+      num_workers_(std::max<std::size_t>(1, num_workers)),
+      max_queue_depth_(max_queue_depth),
+      per_worker_arena_floats_(per_worker_arena_floats) {
+    if (!registry_) {
+        throw std::invalid_argument("ModelServingPool requires a non-null ModelRegistry");
+    }
+    workers_.reserve(num_workers_);
+    for (std::size_t i = 0; i < num_workers_; ++i) {
+        workers_.emplace_back(&ModelServingPool::worker_loop, this, i);
+    }
+}
+
+ModelServingPool::~ModelServingPool() {
+    shutdown();
+}
+
+void ModelServingPool::shutdown() {
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (stopping_) {
+            return;
+        }
+        stopping_ = true;
+        while (!queue_.empty()) {
+            PendingTask task = std::move(queue_.front());
+            queue_.pop_front();
+            WorkerResult res;
+            res.status = WorkerStatus::OVERLOAD_SHED;
+            res.error_message = "Worker pool shutting down";
+            task.promise.set_value(std::move(res));
+        }
+    }
+    cv_.notify_all();
+    for (auto& t : workers_) {
+        if (t.joinable()) {
+            t.join();
+        }
+    }
+    workers_.clear();
+}
+
+std::future<WorkerResult> ModelServingPool::submit_async(
+    const std::string& model_name,
+    std::vector<float> features,
+    uint64_t timeout_us
+) {
+    requests_submitted_.fetch_add(1, std::memory_order_relaxed);
+    std::promise<WorkerResult> prom;
+    std::future<WorkerResult> fut = prom.get_future();
+
+    auto engine = registry_->get_model(model_name);
+    if (!engine) {
+        WorkerResult res;
+        res.status = WorkerStatus::MODEL_NOT_FOUND;
+        res.error_message = "Model not found: " + model_name;
+        prom.set_value(std::move(res));
+        return fut;
+    }
+
+    if (features.size() != engine->input_dim()) {
+        WorkerResult res;
+        res.status = WorkerStatus::INVALID_INPUT;
+        res.error_message = "Expected " + std::to_string(engine->input_dim()) +
+                            " features, got " + std::to_string(features.size());
+        prom.set_value(std::move(res));
+        return fut;
+    }
+
+    if (timeout_us == 0) {
+        requests_shed_deadline_.fetch_add(1, std::memory_order_relaxed);
+        WorkerResult res;
+        res.status = WorkerStatus::DEADLINE_EXCEEDED;
+        res.error_message = "Request deadline budget is 0 us";
+        prom.set_value(std::move(res));
+        return fut;
+    }
+
+    const auto now = std::chrono::steady_clock::now();
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        if (stopping_ || queue_.size() >= max_queue_depth_) {
+            requests_shed_overload_.fetch_add(1, std::memory_order_relaxed);
+            WorkerResult res;
+            res.status = WorkerStatus::OVERLOAD_SHED;
+            res.error_message = "Admission control shed request: queue depth limit reached";
+            prom.set_value(std::move(res));
+            return fut;
+        }
+        // Estimate wait delay based on queued items per worker and moving average execution time
+        const double est_wait_us =
+            (static_cast<double>(queue_.size()) / static_cast<double>(num_workers_)) * ema_exec_us_;
+        if (queue_.size() > 0 && est_wait_us > static_cast<double>(timeout_us)) {
+            requests_shed_overload_.fetch_add(1, std::memory_order_relaxed);
+            WorkerResult res;
+            res.status = WorkerStatus::OVERLOAD_SHED;
+            res.error_message = "Admission control shed request: estimated queue wait exceeds timeout budget";
+            prom.set_value(std::move(res));
+            return fut;
+        }
+
+        PendingTask task;
+        task.engine = std::move(engine);
+        task.features = std::move(features);
+        task.submitted_at = now;
+        task.deadline = now + std::chrono::microseconds(timeout_us);
+        task.promise = std::move(prom);
+        queue_.push_back(std::move(task));
+    }
+    cv_.notify_one();
+    return fut;
+}
+
+WorkerResult ModelServingPool::submit_sync(
+    const std::string& model_name,
+    const std::vector<float>& features,
+    uint64_t timeout_us
+) {
+    return submit_async(model_name, features, timeout_us).get();
+}
+
+void ModelServingPool::worker_loop(std::size_t /*worker_idx*/) {
+    ActivationArena arena(per_worker_arena_floats_);
+    while (true) {
+        PendingTask task;
+        {
+            std::unique_lock<std::mutex> lock(mu_);
+            cv_.wait(lock, [this]() { return stopping_ || !queue_.empty(); });
+            if (stopping_ && queue_.empty()) {
+                break;
+            }
+            task = std::move(queue_.front());
+            queue_.pop_front();
+        }
+
+        const auto start = std::chrono::steady_clock::now();
+        if (start > task.deadline) {
+            requests_shed_deadline_.fetch_add(1, std::memory_order_relaxed);
+            WorkerResult res;
+            res.status = WorkerStatus::DEADLINE_EXCEEDED;
+            res.error_message = "Request cancelled: expired in queue before execution";
+            res.latency_us = std::chrono::duration<double, std::micro>(start - task.submitted_at).count();
+            task.promise.set_value(std::move(res));
+            continue;
+        }
+
+        WorkerResult res;
+        try {
+            Tensor input(1, task.engine->input_dim());
+            std::memcpy(input.data.data(), task.features.data(), task.features.size() * sizeof(float));
+            Tensor output(1, task.engine->output_dim());
+            const std::size_t reallocs_before = arena.heap_reallocations();
+            task.engine->forward_fused_into(input, output, arena);
+            const std::size_t reallocs_after = arena.heap_reallocations();
+            if (reallocs_after > reallocs_before) {
+                total_arena_heap_reallocations_.fetch_add(
+                    static_cast<uint64_t>(reallocs_after - reallocs_before),
+                    std::memory_order_relaxed
+                );
+            }
+
+            const auto end = std::chrono::steady_clock::now();
+            const double exec_us = std::chrono::duration<double, std::micro>(end - start).count();
+            {
+                std::lock_guard<std::mutex> lock(mu_);
+                ema_exec_us_ = 0.85 * ema_exec_us_ + 0.15 * exec_us;
+            }
+
+            res.status = WorkerStatus::OK;
+            res.probabilities = std::move(output.data);
+            std::size_t best_cls = 0;
+            for (std::size_t i = 1; i < res.probabilities.size(); ++i) {
+                if (res.probabilities[i] > res.probabilities[best_cls]) {
+                    best_cls = i;
+                }
+            }
+            res.predicted_class = best_cls;
+            res.latency_us = std::chrono::duration<double, std::micro>(end - task.submitted_at).count();
+            requests_completed_.fetch_add(1, std::memory_order_relaxed);
+        } catch (const std::exception& ex) {
+            res.status = WorkerStatus::INVALID_INPUT;
+            res.error_message = ex.what();
+        }
+        task.promise.set_value(std::move(res));
+    }
+}
+
+WorkerPoolMetrics ModelServingPool::metrics() const noexcept {
+    WorkerPoolMetrics m{};
+    m.requests_submitted = requests_submitted_.load(std::memory_order_relaxed);
+    m.requests_completed = requests_completed_.load(std::memory_order_relaxed);
+    m.requests_shed_overload = requests_shed_overload_.load(std::memory_order_relaxed);
+    m.requests_shed_deadline = requests_shed_deadline_.load(std::memory_order_relaxed);
+    m.num_workers = num_workers_;
+    m.max_queue_depth = max_queue_depth_;
+    m.total_arena_heap_reallocations = total_arena_heap_reallocations_.load(std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lock(mu_);
+        m.current_queue_depth = queue_.size();
+    }
+    return m;
+}
+
 }  // namespace ml_inference

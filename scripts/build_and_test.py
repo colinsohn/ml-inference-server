@@ -38,29 +38,74 @@ def main() -> int:
         "-O3",
         "-Wall",
         "-Wextra",
+        "-pthread",
         "-I",
         str(ROOT_DIR / "include"),
     ]
 
-    print(f"=== 1. Compiling C++17 Engine & Unit Tests with {cxx} ===")
+    print(f"=== 1. Compiling C++17 Engine, HTTP Server & Unit Tests with {cxx} ===")
     subprocess.run(
         common_flags + [str(ROOT_DIR / "src/engine.cpp"), str(ROOT_DIR / "tests/test_engine.cpp"), "-o", str(test_bin)],
         check=True,
     )
     subprocess.run(
-        common_flags + [str(ROOT_DIR / "src/engine.cpp"), str(ROOT_DIR / "src/main.cpp"), "-o", str(cli_bin)],
+        common_flags
+        + [
+            str(ROOT_DIR / "src/engine.cpp"),
+            str(ROOT_DIR / "src/http_server.cpp"),
+            str(ROOT_DIR / "src/main.cpp"),
+            "-o",
+            str(cli_bin),
+        ],
         check=True,
     )
 
-    print("\n=== 1b. Building and Testing Bounded Worker Pool ===")
-    worker_test_bin = BUILD_DIR / "test_worker_pool"
+    asan_bin = BUILD_DIR / "test_engine_asan"
+    asan_flags = [
+        cxx,
+        "-std=c++17",
+        "-O1",
+        "-g",
+        "-Wall",
+        "-Wextra",
+        "-pthread",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "-I",
+        str(ROOT_DIR / "include"),
+    ]
     subprocess.run(
-        common_flags + ["-pthread", str(ROOT_DIR / "src/engine.cpp"),
-                        str(ROOT_DIR / "src/worker_pool.cpp"),
-                        str(ROOT_DIR / "tests/test_worker_pool.cpp"), "-o", str(worker_test_bin)],
+        asan_flags + [str(ROOT_DIR / "src/engine.cpp"), str(ROOT_DIR / "tests/test_engine.cpp"), "-o", str(asan_bin)],
+        check=True,
+    )
+
+    print("\n=== 1b. Building and Testing Bounded Worker Pool (O3 + ASan/UBSan) ===")
+    worker_test_bin = BUILD_DIR / "test_worker_pool"
+    worker_asan_bin = BUILD_DIR / "test_worker_pool_asan"
+    subprocess.run(
+        common_flags
+        + [
+            str(ROOT_DIR / "src/engine.cpp"),
+            str(ROOT_DIR / "src/worker_pool.cpp"),
+            str(ROOT_DIR / "tests/test_worker_pool.cpp"),
+            "-o",
+            str(worker_test_bin),
+        ],
+        check=True,
+    )
+    subprocess.run(
+        asan_flags
+        + [
+            str(ROOT_DIR / "src/engine.cpp"),
+            str(ROOT_DIR / "src/worker_pool.cpp"),
+            str(ROOT_DIR / "tests/test_worker_pool.cpp"),
+            "-o",
+            str(worker_asan_bin),
+        ],
         check=True,
     )
     subprocess.run([str(worker_test_bin)], check=True, timeout=60)
+    subprocess.run([str(worker_asan_bin)], check=True, timeout=60)
     subprocess.run([str(worker_test_bin), "--benchmark"], check=True, timeout=60)
 
     print("\n=== 2. Exporting Model Weights, ONNX Spec & Golden Validation Vectors ===")
@@ -80,8 +125,9 @@ def main() -> int:
         )
     )
 
-    print("\n=== 3. Running C++17 Unit Test Suite ===")
+    print("\n=== 3. Running C++17 Unit Test Suite (O3 + ASan/UBSan Sanitizer Suite) ===")
     subprocess.run([str(test_bin)], cwd=str(ROOT_DIR), check=True)
+    subprocess.run([str(asan_bin)], cwd=str(ROOT_DIR), check=True)
 
     print("\n=== 4. Running Python-to-C++17 Numerical Parity Integration Tests ===")
     subprocess.run(

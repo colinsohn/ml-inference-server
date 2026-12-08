@@ -3,13 +3,13 @@ CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -Iinclude
 
 all: build/ml-infer-cli build/test_engine build/test_worker_pool
 
-build/ml-infer-cli: src/engine.cpp src/main.cpp include/ml_inference/engine.hpp
+build/ml-infer-cli: src/engine.cpp src/http_server.cpp src/main.cpp include/ml_inference/engine.hpp include/ml_inference/http_server.hpp
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) src/engine.cpp src/main.cpp -o build/ml-infer-cli
+	$(CXX) $(CXXFLAGS) -pthread src/engine.cpp src/http_server.cpp src/main.cpp -o build/ml-infer-cli
 
 build/test_engine: src/engine.cpp tests/test_engine.cpp include/ml_inference/engine.hpp
 	@mkdir -p build
-	$(CXX) $(CXXFLAGS) src/engine.cpp tests/test_engine.cpp -o build/test_engine
+	$(CXX) $(CXXFLAGS) -pthread src/engine.cpp tests/test_engine.cpp -o build/test_engine
 
 build/test_worker_pool: src/engine.cpp src/worker_pool.cpp tests/test_worker_pool.cpp include/ml_inference/engine.hpp include/ml_inference/worker_pool.hpp
 	@mkdir -p build
