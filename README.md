@@ -71,3 +71,51 @@ Measured on Apple Silicon (`arm64`, `Apple clang 21.0.0 -std=c++17 -O3`, `SIMD b
 ### Key Engineering Findings
 - **ARM NEON SIMD Batch Throughput (`1.525M items/sec` at `batch_size = 32`)**: Adding compile-time `ARM_NEON` / `X86_AVX2` FMA vectorization (`vfmaq_f32`) cut `batch_size = 32` `p50` latency from `31.63 µs` down to **`20.71 µs`** (+46% throughput gain) and `batch_size = 64` `p50` latency from `65.67 µs` down to **`42.79 µs`** (+43% throughput gain).
 - **Zero-Allocation Hot Path & Dynamic Batching**: `ActivationArena` sustains `0` heap reallocations across repeated forward passes and inside `DynamicBatcher`, which coalesces requests under `max_batch_size` / `max_queue_delay_us` and sheds expired requests cleanly.
+
+## Bounded worker pool and cooperative cancellation
+
+`InferenceWorkerPool` (`include/ml_inference/worker_pool.hpp`, `src/worker_pool.cpp`)
+owns an immutable model copy and a fixed number of workers, each with a private,
+fixed-capacity activation arena. Queue capacity limits **waiting requests**; at most
+`workers + queue_capacity` requests are admitted at once. A separate maximum batch
+size bounds each admitted tensor. Input shape/storage errors throw before admission.
+Request/output/future storage still allocates; only the activation arenas avoid growth.
+
+```cpp
+#include "ml_inference/worker_pool.hpp"
+using namespace ml_inference;
+InferenceWorkerPool pool(engine, /*workers=*/4, /*queue_capacity=*/128,
+                         /*max_batch_size=*/32);
+pool.start();  // explicit; may also queue warmup requests before starting workers
+Tensor input(1, engine.input_dim(), 0.5f);
+auto request = pool.submit(std::move(input),
+    InferenceWorkerPool::Clock::now() + std::chrono::milliseconds(50));
+// request.cancel();  // best effort, safe while a worker is executing
+InferenceResult result = request.result.get();
+// Inspect result.status before using result.output.
+pool.shutdown();
+```
+
+Link `src/engine.cpp` and `src/worker_pool.cpp` with C++17 and `-pthread`.
+Each accepted request resolves once as `completed`, `cancelled`,
+`deadline_exceeded`, or `failed`. A full queue returns a ready `overloaded` result;
+a stopped pool returns `stopped`. Deadlines use a monotonic `steady_clock`.
+Cancellation/deadlines are checked before and after inference: executing kernels
+are not preempted, and expired/cancelled outputs are discarded. Cancellation is
+best effort and cannot retract an already published result; this is not a hard
+real-time deadline guarantee. Cancelled queued work occupies a slot until dequeued
+or shutdown. This worker pool executes caller-supplied tensor batches; it does not
+yet coalesce requests with the separate `DynamicBatcher`.
+
+`shutdown()` is terminal, cancels queued work, lets running requests finish, and
+joins all workers. Repeated/concurrent shutdown calls are serialized; destruction
+also shuts down. Inference exceptions become request failures and do not kill the
+worker. Callers must stop using the object before its destruction.
+
+The unified build runs seven worker-pool suites, including concurrent producers,
+serial numerical parity, overload, deadline expiry, live cancellation/shutdown,
+exception isolation, and future resolution. Reproduce the deterministic local
+smoke benchmark with `./build/test_worker_pool --benchmark`; the separately scoped
+measurement is in [`reports/worker_pool_smoke.json`](reports/worker_pool_smoke.json).
+Its tiny synthetic model and lack of network I/O make it unsuitable for comparison
+with the existing fraud-scorer or production-server throughput reports.
