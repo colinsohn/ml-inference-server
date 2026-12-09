@@ -164,6 +164,22 @@ def main() -> int:
         check=True,
     )
 
+    print("\n=== 4c. INT8 Numerical Guards, Held-Out Error and Latency Audit ===")
+    quant_test = BUILD_DIR / "test_quantization"
+    quant_asan = BUILD_DIR / "test_quantization_asan"
+    quant_sources = [str(ROOT_DIR / "src/inference_engine.cpp"),
+                     str(ROOT_DIR / "tests/test_quantization.cpp")]
+    subprocess.run(cxx20_flags + quant_sources + ["-o", str(quant_test)], check=True)
+    quant_sanitizer_flags = [cxx, "-std=c++20", "-O1", "-g", "-pthread", "-Wall", "-Wextra",
+                             "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-I", str(ROOT_DIR / "include")]
+    subprocess.run(quant_sanitizer_flags + quant_sources + ["-o", str(quant_asan)], check=True)
+    subprocess.run([str(quant_test)], check=True, timeout=60)
+    subprocess.run([str(quant_asan)], check=True, timeout=60)
+    quant_report = json.loads(subprocess.check_output([str(quant_test), "--audit"], text=True, timeout=60))
+    assert quant_report["evaluation"]["samples"] == 1000
+    assert quant_report["evaluation"]["errors"]["max_absolute_error"] < 0.02
+    print(json.dumps(quant_report, indent=2))
+
     print("\n=== 5. Running C++17 Latency & Operator-Fusion Benchmark ===")
     bench_path = REPORTS_DIR / "benchmark_day01.json"
     subprocess.run(

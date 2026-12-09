@@ -1,0 +1,84 @@
+{
+  "format_version": 1,
+  "model_seed": 20261208,
+  "model_dims": [
+    16,
+    64,
+    32,
+    4
+  ],
+  "method": "symmetric per-output-channel INT8 weights; FP32 activations/bias/accumulation",
+  "calibration": {
+    "samples": 128,
+    "seed": 9001,
+    "errors": {
+      "mae": 0.001015372644,
+      "rmse": 0.001431927251,
+      "max_absolute_error": 0.005937218666,
+      "p95_absolute_error": 0.003109037876,
+      "top1_agreement": 1
+    }
+  },
+  "evaluation": {
+    "samples": 1000,
+    "seed": 9002,
+    "errors": {
+      "mae": 0.0008926927452,
+      "rmse": 0.001253605599,
+      "max_absolute_error": 0.00701379776,
+      "p95_absolute_error": 0.002684354782,
+      "top1_agreement": 0.998
+    }
+  },
+  "fp32_weight_bytes": 12800,
+  "int8_weights_plus_scales_bytes": 3600,
+  "latencies": [
+    {
+      "batch": 1,
+      "precision": "FP32",
+      "iterations": 200,
+      "p50_us": 2.223,
+      "p95_us": 2.694,
+      "p99_us": 3.095
+    },
+    {
+      "batch": 1,
+      "precision": "INT8",
+      "iterations": 200,
+      "p50_us": 3.034,
+      "p95_us": 3.815,
+      "p99_us": 6.379
+    },
+    {
+      "batch": 32,
+      "precision": "FP32",
+      "iterations": 200,
+      "p50_us": 67.462,
+      "p95_us": 123.876,
+      "p99_us": 177.508
+    },
+    {
+      "batch": 32,
+      "precision": "INT8",
+      "iterations": 200,
+      "p50_us": 91.739,
+      "p95_us": 144.267,
+      "p99_us": 185.129
+    }
+  ],
+  "checksum": 84.45056528,
+  "scope": "synthetic untrained C++20 model; calibration split only measures FP32/INT8 differences; weight scales use weights alone; no activation quantization, task accuracy, cross-runtime parity or production serving claim; FP32 and INT8 caches coexist in memory",
+  "environment": {
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41",
+    "compiler": "g++ (Debian 14.2.0-19) 14.2.0",
+    "flags": "-std=c++20 -O3 -pthread -Wall -Wextra -Werror",
+    "python": "3.12.16"
+  },
+  "limits": {
+    "max_absolute_error_below": 0.02,
+    "top1_agreement_at_least": 0.95,
+    "tuned_on_evaluation": false,
+    "labels_available": false,
+    "fp32_and_int8_resident_together": true
+  }
+}

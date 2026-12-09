@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <numeric>
 #include <sstream>
 
@@ -150,8 +151,18 @@ LinearLayer::LinearLayer(
 }
 
 void LinearLayer::quantize_per_channel() {
-    qweights.resize(out_features * in_features);
-    qscales.resize(out_features);
+    if (!in_features || !out_features || out_features > std::numeric_limits<size_t>::max() / in_features ||
+        weights.size() != out_features * in_features || bias.size() != out_features) {
+        throw std::invalid_argument("Invalid quantization dimensions/storage");
+    }
+    if (std::any_of(weights.begin(), weights.end(), [](float v) { return !std::isfinite(v); }) ||
+        std::any_of(bias.begin(), bias.end(), [](float v) { return !std::isfinite(v); })) {
+        throw std::invalid_argument("Quantization requires finite weights and bias");
+    }
+    // Build a candidate so failed validation/allocation cannot partially update
+    // the cached INT8 representation. Weight-only scales do not use input data.
+    std::vector<int8_t> candidate_weights(weights.size());
+    std::vector<float> candidate_scales(out_features);
     for (size_t o = 0; o < out_features; ++o) {
         const float* row = &weights[o * in_features];
         float max_abs = 0.0f;
@@ -161,21 +172,37 @@ void LinearLayer::quantize_per_channel() {
                 max_abs = a;
             }
         }
-        float scale = (max_abs > 1e-12f) ? (max_abs / 127.0f) : 1.0f;
-        qscales[o] = scale;
-        float inv_scale = 1.0f / scale;
-        int8_t* qrow = &qweights[o * in_features];
+        float scale = max_abs == 0.0f ? 1.0f : std::max(
+            static_cast<float>(static_cast<double>(max_abs) / 127.0),
+            std::numeric_limits<float>::denorm_min());
+        candidate_scales[o] = scale;
+        int8_t* qrow = &candidate_weights[o * in_features];
         for (size_t i = 0; i < in_features; ++i) {
-            int q = static_cast<int>(std::lround(row[i] * inv_scale));
+            // Avoid reciprocal overflow for tiny/subnormal finite channels.
+            int q = static_cast<int>(std::lround(static_cast<double>(row[i]) / scale));
             q = std::clamp(q, -127, 127);
             qrow[i] = static_cast<int8_t>(q);
         }
     }
+    qweights.swap(candidate_weights);
+    qscales.swap(candidate_scales);
 }
 
 Tensor LinearLayer::forward(const Tensor& input, Precision precision) const {
-    if (input.cols != in_features) {
+    if (!in_features || !out_features || out_features > std::numeric_limits<size_t>::max() / in_features ||
+        weights.size() != in_features * out_features || bias.size() != out_features ||
+        input.cols != in_features || input.rows > std::numeric_limits<size_t>::max() / in_features ||
+        input.data.size() != input.rows * in_features ||
+        (use_layer_norm && (ln_gamma.size() != out_features || ln_beta.size() != out_features))) {
         throw std::invalid_argument("LinearLayer input dimension mismatch");
+    }
+    if (precision != Precision::FP32 && precision != Precision::INT8) {
+        throw std::invalid_argument("Unknown inference precision");
+    }
+    if (precision == Precision::INT8 &&
+        (qweights.size() != weights.size() || qscales.size() != out_features ||
+         std::any_of(qscales.begin(), qscales.end(), [](float v) { return !std::isfinite(v) || v <= 0; }))) {
+        throw std::invalid_argument("Invalid INT8 cache/scales; requantize the layer");
     }
     Tensor out(input.rows, out_features);
     if (precision == Precision::FP32) {

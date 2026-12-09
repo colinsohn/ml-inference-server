@@ -1,7 +1,7 @@
 CXX ?= clang++
 CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -Iinclude
 
-all: build/ml-infer-cli build/test_engine build/test_worker_pool
+all: build/ml-infer-cli build/test_engine build/test_worker_pool build/test_quantization
 
 build/ml-infer-cli: src/engine.cpp src/http_server.cpp src/main.cpp include/ml_inference/engine.hpp include/ml_inference/http_server.hpp
 	@mkdir -p build
@@ -14,6 +14,10 @@ build/test_engine: src/engine.cpp tests/test_engine.cpp include/ml_inference/eng
 build/test_worker_pool: src/engine.cpp src/worker_pool.cpp tests/test_worker_pool.cpp include/ml_inference/engine.hpp include/ml_inference/worker_pool.hpp
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -pthread src/engine.cpp src/worker_pool.cpp tests/test_worker_pool.cpp -o build/test_worker_pool
+
+build/test_quantization: src/inference_engine.cpp tests/test_quantization.cpp include/inference_engine.hpp
+	@mkdir -p build
+	$(CXX) -std=c++20 -O3 -Wall -Wextra -Werror -pthread -Iinclude src/inference_engine.cpp tests/test_quantization.cpp -o build/test_quantization
 
 test: all
 	python3 -B scripts/build_and_test.py
