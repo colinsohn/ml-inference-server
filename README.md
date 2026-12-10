@@ -123,3 +123,41 @@ deterministic local smoke benchmark with `./build/test_worker_pool --benchmark`;
 separately scoped measurement is in [`reports/worker_pool_smoke.json`](reports/worker_pool_smoke.json).
 Its tiny synthetic model and lack of network I/O make it unsuitable for comparison
 with the existing fraud-scorer or production-server throughput reports.
+
+## INT8 weight-only numerical and latency audit
+
+The existing C++20 `mlis::LinearLayer` path uses symmetric **per-output-channel**
+INT8 weights with FP32 activations, bias and accumulation. Channel scales derive
+from weight ranges alone; there is no activation calibration or integer-only
+arithmetic. The C++17 HTTP serving model remains FP32.
+
+```sh
+make CXX=g++ build/test_quantization
+./build/test_quantization
+./build/test_quantization --audit
+```
+
+The unified runner also executes the regression suite with ASan/UBSan and runs the
+audit. Numerical guards reject non-finite weights/bias, malformed storage and
+invalid cached scales. Tiny finite channels retain their signal rather than being
+collapsed by an arbitrary `1e-12` cutoff; double-precision division avoids reciprocal
+overflow, with a positive float subnormal scale floor. Failed requantization does
+not partially replace cached quantized weights/scales. Directly mutating a layer's
+weights still requires calling `quantize_per_channel()` before INT8 execution.
+
+The [separate measured report](reports/int8_weight_only_audit.json) uses an untrained,
+deterministic 16→64→32→4 synthetic model, 128 calibration-check samples and 1,000
+separate evaluation samples (fixed seeds, uniform inputs in [-1,1]). Neither split
+fits scales or tunes parameters; both only measure differences from the same
+C++20 FP32 model. Evaluation MAE was `0.00089269`, maximum absolute probability
+difference `0.0070138`, and top-1 agreement `99.8%`. These are **approximation
+comparisons**, not classification accuracy on labelled data or PyTorch/ONNX Runtime
+parity. Frozen smoke limits are max absolute error `<0.02` and agreement `>=95%`.
+
+On this Linux x86_64/g++ 14.2 run, FP32 versus INT8 median latency was `2.223` vs
+`3.034 µs` at batch 1, and `67.462` vs `91.739 µs` at batch 32 (20 warmups, 200
+measurements per precision, alternating order). **INT8 was slower.** Weight-array
+storage plus scales was 3,600 bytes versus 12,800 FP32 weight bytes; both caches
+remain resident together, so this is not a whole-model resident-memory reduction.
+Timing excludes model preparation/network queueing and is not production serving
+capacity. The historical fraud-scorer and other benchmark reports remain separate.
