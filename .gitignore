@@ -11,3 +11,5 @@ venv/
 artifacts/*.bin
 artifacts/*.onnx
 .DS_Store
+
+artifacts/*.onnx.data

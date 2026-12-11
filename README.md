@@ -161,3 +161,45 @@ storage plus scales was 3,600 bytes versus 12,800 FP32 weight bytes; both caches
 remain resident together, so this is not a whole-model resident-memory reduction.
 Timing excludes model preparation/network queueing and is not production serving
 capacity. The historical fraud-scorer and other benchmark reports remain separate.
+
+## Required 1,000-sample cross-runtime parity
+
+The unified build compiles `tests/cross_runtime_probe.cpp` and runs
+`tests/test_cross_runtime.py` against **C++20, PyTorch CPU and ONNX Runtime CPU**.
+Missing runtime dependencies or invalid/truncated predictions fail the test; they
+do not become skips. Install CPU PyTorch as in CI and `requirements.txt`, then:
+
+```sh
+python3 -B scripts/build_and_test.py
+PYTHONPATH=. python3 -B scripts/cross_runtime_audit.py --output /tmp/cross_runtime_parity.json
+```
+
+The standalone output must be new. The fixture is a fixed, untrained
+16→64→32→4 ReLU/softmax model with no layer norm, 1,000 uniform [-1,1] generated
+inputs, and separate model/input seeds. It is distinct from the C++17 GELU fraud
+scorer and its HTTP tests. The report records runtime versions, CPU provider,
+one-thread execution settings and SHA-256s for model/input/ONNX artifacts. Raw
+models and per-sample predictions are temporary and are not committed.
+
+Four comparisons distinguish execution error from weight approximation:
+
+- C++ FP32 and ONNX FP32 versus PyTorch FP32 (`max abs <1e-6`).
+- C++ INT8-weight execution and ONNX INT8-weight reference versus PyTorch with the
+  same dequantized weight cache (`max abs <5e-6`). Quantizer correctness remains
+  independently covered by the numerical/error-bound tests.
+- C++ INT8 versus C++ FP32 is reported separately (`max abs <0.02`, top-choice
+  agreement `>=95%`), measuring quantization approximation rather than runtime parity.
+
+The ONNX weight reference uses actual INT8 initializers and per-output-channel
+[`DequantizeLinear`](https://onnx.ai/onnx/operators/onnx__DequantizeLinear.html)
+(axis 0) followed by floating-point Gemm. ONNX graph optimization is disabled for
+this arithmetic reference. It does not validate integer-only ONNX kernels,
+activation quantization, GPU execution, the C++17 HTTP path, all operator families,
+or labelled task accuracy. Neither model nor tolerances are fitted to the inputs.
+
+The [measured local report](reports/cross_runtime_parity.json) passed all four
+runtime comparisons below `9e-8` maximum absolute difference. C++ INT8-vs-FP32
+maximum difference was `0.00115782`, with `100%` top-choice agreement on this
+synthetic fixture. These numbers are not classification accuracy or production
+latency. The earlier weight-only latency report retains its distinct model and
+measurement provenance.
