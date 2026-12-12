@@ -1,0 +1,80 @@
+{
+  "format_version": 1,
+  "status": "passed",
+  "samples": 1000,
+  "model_seed": 20261210,
+  "input_seed": 20261211,
+  "model_dims": [
+    16,
+    64,
+    32,
+    4
+  ],
+  "activation": "ReLU hidden, terminal softmax; no layer norm",
+  "versions": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "onnx": "1.23.2",
+    "onnxruntime": "1.32.0",
+    "numpy": "2.3.5",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "providers": [
+    "CPUExecutionProvider"
+  ],
+  "onnx_opset": 17,
+  "onnx_ir": 10,
+  "onnx_optimization": "disabled",
+  "threads_per_runtime": 1,
+  "hashes": {
+    "mlis_model": "5764c5c923099d2356682541a26dbbbcf0610d5ae68756e9b4c0a3da316e0ef0",
+    "input_bytes": "0e056bfd5d83766100fb0757e3bd33ef564bc7a63fb0ec29584c72c5bf7cd4c6",
+    "onnx_fp32": "927b16d11c8fbdd71c7ca0dfbec3b8452b1c1427c0ca794347f548cd89038c94",
+    "onnx_int8_weights": "5bb5c064f45594e572a36667875681ba7da2e965ae270057e167b5741c16f5d1"
+  },
+  "runtime_comparisons": {
+    "cpp_fp32_vs_torch": {
+      "max_absolute_error": 8.919615174241002e-08,
+      "mae": 9.098921964621754e-09,
+      "rmse": 1.6141950487845043e-08,
+      "p95_absolute_error": 3.015379335113977e-08,
+      "top1_agreement": 1.0
+    },
+    "onnx_fp32_vs_torch": {
+      "max_absolute_error": 5.960464477539063e-08,
+      "mae": 8.476898074150086e-09,
+      "rmse": 1.505542786721897e-08,
+      "p95_absolute_error": 2.9802322387695312e-08,
+      "top1_agreement": 1.0
+    },
+    "cpp_int8_vs_torch_dequantized": {
+      "max_absolute_error": 8.958706665396221e-08,
+      "mae": 1.0463675310767861e-08,
+      "rmse": 1.7399983093210816e-08,
+      "p95_absolute_error": 3.020372008055716e-08,
+      "top1_agreement": 1.0
+    },
+    "onnx_int8_dequantized_vs_torch": {
+      "max_absolute_error": 5.960464477539063e-08,
+      "mae": 8.126720786094666e-09,
+      "rmse": 1.4810078875634237e-08,
+      "p95_absolute_error": 2.9802322387695312e-08,
+      "top1_agreement": 1.0
+    }
+  },
+  "cpp_weight_approximation": {
+    "max_absolute_error": 0.001157819999999976,
+    "mae": 0.0002074794000000002,
+    "rmse": 0.0002667738538610685,
+    "p95_absolute_error": 0.0005420750000000307,
+    "top1_agreement": 1.0
+  },
+  "limits": {
+    "fp32_max_absolute_error_below": 1e-06,
+    "int8_execution_max_absolute_error_below": 5e-06,
+    "weight_approximation_max_error_below": 0.02,
+    "weight_approximation_agreement_at_least": 0.95
+  },
+  "scope": "synthetic untrained C++20/PyTorch/ONNX CPU fixture; INT8 weight initializers use per-axis DequantizeLinear then FP32 Gemm; not integer-only kernels, C++17 HTTP parity, labels/task accuracy or latency benchmarking",
+  "elapsed_seconds": 0.068415
+}

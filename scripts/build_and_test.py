@@ -108,6 +108,12 @@ def main() -> int:
     subprocess.run([str(worker_asan_bin)], check=True, timeout=60)
     subprocess.run([str(worker_test_bin), "--benchmark"], check=True, timeout=60)
 
+    print("\n=== 1c. Building Required C++20 Cross-Runtime Probe ===")
+    subprocess.run([cxx, "-std=c++20", "-O3", "-Wall", "-Wextra", "-Werror", "-pthread",
+                    "-I", str(ROOT_DIR / "include"), str(ROOT_DIR / "src/inference_engine.cpp"),
+                    str(ROOT_DIR / "tests/cross_runtime_probe.cpp"), "-o", str(BUILD_DIR / "cross_runtime_probe")],
+                   check=True)
+
     print("\n=== 2. Exporting Model Weights, ONNX Spec & Golden Validation Vectors ===")
     sys.path.insert(0, str(ROOT_DIR))
     from python.export_model import export_artifacts
