@@ -1,7 +1,11 @@
 CXX ?= clang++
 CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -Iinclude
 
-all: build/ml-infer-cli build/test_engine build/test_worker_pool build/test_quantization build/cross_runtime_probe
+all: build/ml-infer-cli build/test_engine build/test_worker_pool build/test_quantization build/cross_runtime_probe build/test_attention
+
+build/test_attention: tests/test_attention.cpp include/ml_inference/attention.hpp
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -Werror -pthread tests/test_attention.cpp -o build/test_attention
 
 build/ml-infer-cli: src/engine.cpp src/http_server.cpp src/main.cpp include/ml_inference/engine.hpp include/ml_inference/http_server.hpp
 	@mkdir -p build

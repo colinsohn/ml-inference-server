@@ -114,6 +114,15 @@ def main() -> int:
                     str(ROOT_DIR / "tests/cross_runtime_probe.cpp"), "-o", str(BUILD_DIR / "cross_runtime_probe")],
                    check=True)
 
+    print("\n=== 1d. C++17 Causal Attention/KV Cache (O3 + ASan/UBSan) ===")
+    attention_source = str(ROOT_DIR / "tests/test_attention.cpp")
+    attention_test = BUILD_DIR / "test_attention"
+    attention_asan = BUILD_DIR / "test_attention_asan"
+    subprocess.run(common_flags + ["-Werror", attention_source, "-o", str(attention_test)], check=True)
+    subprocess.run(asan_flags + ["-Werror", attention_source, "-o", str(attention_asan)], check=True)
+    subprocess.run([str(attention_test)], check=True, timeout=60)
+    subprocess.run([str(attention_asan)], check=True, timeout=60)
+
     print("\n=== 2. Exporting Model Weights, ONNX Spec & Golden Validation Vectors ===")
     sys.path.insert(0, str(ROOT_DIR))
     from python.export_model import export_artifacts
@@ -185,6 +194,14 @@ def main() -> int:
     assert quant_report["evaluation"]["samples"] == 1000
     assert quant_report["evaluation"]["errors"]["max_absolute_error"] < 0.02
     print(json.dumps(quant_report, indent=2))
+
+    print("\n=== 4d. Causal Attention PyTorch Audit & Sequence Benchmark ===")
+    attention_report = json.loads(subprocess.check_output(
+        [sys.executable, "-B", str(ROOT_DIR / "scripts/attention_audit.py"), "--benchmark"],
+        cwd=str(ROOT_DIR), text=True, timeout=60))
+    assert attention_report["status"] == "passed"
+    assert len(attention_report["fixtures"]) == 4
+    print(json.dumps(attention_report, indent=2))
 
     print("\n=== 5. Running C++17 Latency & Operator-Fusion Benchmark ===")
     bench_path = REPORTS_DIR / "benchmark_day01.json"
