@@ -108,6 +108,13 @@ def main() -> int:
     subprocess.run([str(worker_asan_bin)], check=True, timeout=60)
     subprocess.run([str(worker_test_bin), "--benchmark"], check=True, timeout=60)
 
+    print("\n=== 1c. Operator Profiler (O3 + ASan/UBSan) ===")
+    for suffix, flags in (("", common_flags), ("_asan", asan_flags)):
+        binary = BUILD_DIR / ("test_profiler" + suffix)
+        subprocess.run(flags + ["-Werror", str(ROOT_DIR / "src/engine.cpp"),
+                       str(ROOT_DIR / "tests/test_profiler.cpp"), "-o", str(binary)], check=True)
+        subprocess.run([str(binary)], check=True, timeout=60)
+
     print("\n=== 1c. Building Required C++20 Cross-Runtime Probe ===")
     subprocess.run([cxx, "-std=c++20", "-O3", "-Wall", "-Wextra", "-Werror", "-pthread",
                     "-I", str(ROOT_DIR / "include"), str(ROOT_DIR / "src/inference_engine.cpp"),
