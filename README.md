@@ -1,5 +1,63 @@
 # ML Inference Server (`ml-inference-server`)
 
+## C++17 causal attention and bounded KV cache
+
+`include/ml_inference/attention.hpp` provides a per-sequence multi-head scaled
+dot-product attention operator for **already projected Q/K/V**. Each call appends
+one token's K/V, attends only to the accumulated causal prefix (including itself)
+and writes one token into caller-allocated output. Token layout is `[head, dim]`;
+cache layout is `[token, head, dim]`.
+
+```cpp
+#include "ml_inference/attention.hpp"
+ml_inference::CausalAttentionKVCache cache(2, 8, 128); // heads, head dim, capacity
+std::vector<float> q(16, 0.1f), k(16, 0.2f), v(16, 0.3f), output(16);
+cache.decode(q, k, v, output);
+cache.reset(); // Logical sequence reset; not a secure memory erase.
+```
+
+K/V remain FP32; dot products, stable max-subtracted softmax and weighted sums
+use double accumulation. Construction checks dimension/byte-count overflow and
+allocates all K/V and score storage. Successful decode makes no C++ heap
+allocations. Input/output width, finite Q/K/V and capacity are checked before
+cache/output mutation. A full cache rejects the token rather than evicting history.
+An instance belongs to one sequence and one thread; reset excludes old tokens
+from subsequent attention. Requested element storage is
+`2 * capacity * heads * head_dim * sizeof(float) + capacity * sizeof(double)`;
+allocator and object overhead are additional.
+
+```bash
+python -B scripts/build_and_test.py
+# After the build, produce a new measured report without overwriting old output:
+PYTHONPATH=. python -B scripts/attention_audit.py --benchmark --output /tmp/attention-audit.json
+```
+
+The unified build requires four optimized and ASan/UBSan C++ suites plus a Python
+test against full-sequence causal PyTorch CPU math SDPA. Cases cover a singleton,
+2 heads x 8 dimensions x 32 tokens, non-power-of-two 3 x 5 x 17, and saturated
+Q/K logits. FP64-reference tolerance is `<1e-6` on all four fixtures; FP32
+tolerance is `<1e-5` on the three regular-range fixtures. Saturated logits use
+only the FP64 reference because FP32 dot products/rounding have a different
+extreme-input error domain. Missing PyTorch fails the required test. Future-K/V
+perturbation canaries verify the causal reference; C++ checks cover cache capacity,
+reset/isolation, invalid shapes/NaN/Inf, extreme finite values, output aliasing and
+640 successful decode calls with zero tracked `operator new` allocations.
+
+The [measured attention report](reports/attention_kv_cache_audit.json) binds the
+fixtures and operator/test source with SHA-256 and records runtime versions.
+Its microbenchmark uses one scalar CPU sequence, 4 heads x 16 dimensions,
+128 identical projected tokens, 20 warmup sequences and 200 measured sequences.
+Reported p50/p95 are **whole-sequence** times, including validation, cache copies
+and growing-prefix attention; they exclude construction/reset, projection and
+HTTP work. No baseline, speedup or production-capacity claim is made.
+
+This is an operator milestone, not a complete transformer or serving integration.
+It has no Q/K/V/output projections, residual/norm/feed-forward layers, graph/model
+export or HTTP integration, padding/sliding-window/GQA masks, GPU implementation,
+batched sequences or trained-model quality result. Each sequence still has
+quadratic total attention work as its prefix grows. The reference API is
+[PyTorch scaled-dot-product attention](https://docs.pytorch.org/docs/stable/generated/torch.nn.functional.scaled_dot_product_attention.html).
+
 Low-latency **C++17 machine learning inference engine and serving runtime** with a Python/PyTorch/ONNX export pipeline, rolling FNV-1a binary weight integrity verification, pre-allocated zero-allocation `ActivationArena`, fused `Linear + Bias + LayerNorm + GELU/ReLU` operator execution, and bit-level Python-to-C++ numerical parity verification (`< 1e-6` maximum absolute error).
 
 ---

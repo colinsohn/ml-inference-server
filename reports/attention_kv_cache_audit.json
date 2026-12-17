@@ -1,0 +1,91 @@
+{
+  "format_version": 1,
+  "status": "passed",
+  "fixtures": [
+    {
+      "heads": 1,
+      "head_dim": 1,
+      "tokens": 1,
+      "qk_scale": 1,
+      "torch.float64": {
+        "max_absolute_error": 0.0,
+        "mae": 0.0,
+        "maximum_error_below": 1e-06
+      },
+      "torch.float32": {
+        "max_absolute_error": 0.0,
+        "mae": 0.0,
+        "maximum_error_below": 1e-05
+      }
+    },
+    {
+      "heads": 2,
+      "head_dim": 8,
+      "tokens": 32,
+      "qk_scale": 1,
+      "torch.float64": {
+        "max_absolute_error": 1.1919870512855368e-07,
+        "mae": 3.018336570179459e-08,
+        "maximum_error_below": 1e-06
+      },
+      "torch.float32": {
+        "max_absolute_error": 1.6093254089355469e-06,
+        "mae": 1.3161843526177108e-07,
+        "maximum_error_below": 1e-05
+      }
+    },
+    {
+      "heads": 3,
+      "head_dim": 5,
+      "tokens": 17,
+      "qk_scale": 1,
+      "torch.float64": {
+        "max_absolute_error": 1.1634207242039452e-07,
+        "mae": 2.866227511994055e-08,
+        "maximum_error_below": 1e-06
+      },
+      "torch.float32": {
+        "max_absolute_error": 8.344650268554688e-07,
+        "mae": 8.249691888397815e-08,
+        "maximum_error_below": 1e-05
+      }
+    },
+    {
+      "heads": 2,
+      "head_dim": 8,
+      "tokens": 16,
+      "qk_scale": 1024,
+      "torch.float64": {
+        "max_absolute_error": 0.0,
+        "mae": 0.0,
+        "maximum_error_below": 1e-06
+      }
+    }
+  ],
+  "versions": {
+    "python": "3.12.16",
+    "torch": "2.15.0+cpu",
+    "numpy": "2.3.5",
+    "platform": "Linux-6.18.64-x86_64-with-glibc2.41"
+  },
+  "reference": "CPU full-sequence causal scaled_dot_product_attention, MATH backend, dropout=0, one thread",
+  "cpp": "C++17 incremental per-sequence multi-head FP32 KV storage, double dot/softmax accumulation",
+  "fixture_sha256": "4024abb2e4330aef8e7e092542d77207e4f8d1997bc7eeeb66b3199f0bbc5b23",
+  "source_sha256": {
+    "include/ml_inference/attention.hpp": "6ec88c15942e489c04c2c3294e04df806ee40ff3ec13a630d7089d9533e66779",
+    "tests/test_attention.cpp": "50aaf79f1e48850200b8fdfdfb8326305e626c52b4277fa9b435438b63456926"
+  },
+  "scope": "projected Q/K/V operator, no projection/residual/norm/feed-forward, model export/graph/HTTP integration, batching, GPU, trained quality, sliding window or concurrent cache sharing; saturated fixture compared only to FP64 PyTorch",
+  "benchmark": {
+    "heads": 4,
+    "head_dim": 16,
+    "tokens_per_sequence": 128,
+    "warmup_sequences": 20,
+    "measured_sequences": 200,
+    "sequence_p50_us": 861.243,
+    "sequence_p95_us": 1682.485,
+    "storage_bytes": 66560,
+    "checksum": -288.75,
+    "scope": "scalar local single-sequence 4-head x16 attention; identical projected tokens; includes input validation, cache copy and growing-prefix attention; excludes construction/reset, projections and HTTP; no baseline/speedup/capacity claim"
+  }
+}
