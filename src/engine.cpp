@@ -312,7 +312,7 @@ InferenceEngine InferenceEngine::load_from_binary(const std::string& path) {
     return engine;
 }
 
-Tensor InferenceEngine::forward_unfused(const Tensor& input) const {
+Tensor InferenceEngine::forward_unfused(const Tensor& input, OperatorProfiler* profiler) const {
     if (layers_.empty()) {
         throw std::runtime_error("InferenceEngine has no layers");
     }
@@ -321,26 +321,34 @@ Tensor InferenceEngine::forward_unfused(const Tensor& input) const {
     }
 
     Tensor current = input;
-    for (const auto& layer : layers_) {
+    for (std::size_t idx = 0; idx < layers_.size(); ++idx) {
+        const auto& layer = layers_[idx];
         Tensor next(current.rows, layer.out_features);
-        // Step 1: Pure MatMul without bias
-        op_matmul_bias(
-            current.data.data(),
-            current.rows,
-            layer.in_features,
-            layer.weights.data(),
-            nullptr,
-            layer.out_features,
-            next.data.data()
-        );
-        // Step 2: Separate bias addition pass
-        for (std::size_t r = 0; r < next.rows; ++r) {
-            for (std::size_t c = 0; c < next.cols; ++c) {
-                next.at(r, c) += layer.bias[c];
+        {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::MatMul, idx);
+            // Step 1: Pure MatMul without bias
+            op_matmul_bias(
+                current.data.data(),
+                current.rows,
+                layer.in_features,
+                layer.weights.data(),
+                nullptr,
+                layer.out_features,
+                next.data.data()
+            );
+        }
+        {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::Bias, idx);
+            // Step 2: Separate bias addition pass
+            for (std::size_t r = 0; r < next.rows; ++r) {
+                for (std::size_t c = 0; c < next.cols; ++c) {
+                    next.at(r, c) += layer.bias[c];
+                }
             }
         }
         // Step 3: LayerNorm if enabled
         if (layer.has_layer_norm) {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::LayerNorm, idx);
             op_layer_norm_inplace(
                 next.data.data(),
                 next.rows,
@@ -351,21 +359,27 @@ Tensor InferenceEngine::forward_unfused(const Tensor& input) const {
         }
         // Step 4: Activation pass
         if (layer.activation == ActivationType::RELU) {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::Relu, idx);
             op_relu_inplace(next.data.data(), next.size());
         } else if (layer.activation == ActivationType::GELU) {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::Gelu, idx);
             op_gelu_inplace(next.data.data(), next.size());
         }
         current = std::move(next);
     }
 
-    op_softmax_inplace(current.data.data(), current.rows, current.cols);
+    {
+        OperatorProfiler::Scope scope(profiler, ProfileOp::Softmax, layers_.size());
+        op_softmax_inplace(current.data.data(), current.rows, current.cols);
+    }
     return current;
 }
 
 void InferenceEngine::forward_fused_into(
     const Tensor& input,
     Tensor& output,
-    ActivationArena& arena
+    ActivationArena& arena,
+    OperatorProfiler* profiler
 ) const {
     if (layers_.empty()) {
         throw std::runtime_error("InferenceEngine has no layers");
@@ -392,47 +406,52 @@ void InferenceEngine::forward_fused_into(
             out_ptr = arena.allocate(batch_size * layer.out_features);
         }
 
-        // Fused MatMul + Bias directly into pre-allocated arena buffer (zero heap allocations)
-        op_matmul_bias(
-            cur_ptr,
-            batch_size,
-            cur_cols,
-            layer.weights.data(),
-            layer.bias.data(),
-            layer.out_features,
-            out_ptr
-        );
+        {
+            OperatorProfiler::Scope scope(profiler, ProfileOp::FusedLinear, idx);
+            // Fused MatMul + Bias directly into pre-allocated arena buffer (zero heap allocations)
+            op_matmul_bias(
+                cur_ptr,
+                batch_size,
+                cur_cols,
+                layer.weights.data(),
+                layer.bias.data(),
+                layer.out_features,
+                out_ptr
+            );
 
-        // Cache-resident row-local LayerNorm + Activation before row leaves L1 cache
-        for (std::size_t b = 0; b < batch_size; ++b) {
-            float* y_row = out_ptr + b * layer.out_features;
-            if (layer.has_layer_norm) {
-                op_layer_norm_inplace(
-                    y_row,
-                    1,
-                    layer.out_features,
-                    layer.ln_gamma.data(),
-                    layer.ln_beta.data()
-                );
-            }
-            if (layer.activation == ActivationType::RELU) {
-                op_relu_inplace(y_row, layer.out_features);
-            } else if (layer.activation == ActivationType::GELU) {
-                op_gelu_inplace(y_row, layer.out_features);
+            // Cache-resident row-local LayerNorm + Activation before row leaves L1 cache
+            for (std::size_t b = 0; b < batch_size; ++b) {
+                float* y_row = out_ptr + b * layer.out_features;
+                if (layer.has_layer_norm) {
+                    op_layer_norm_inplace(
+                        y_row,
+                        1,
+                        layer.out_features,
+                        layer.ln_gamma.data(),
+                        layer.ln_beta.data()
+                    );
+                }
+                if (layer.activation == ActivationType::RELU) {
+                    op_relu_inplace(y_row, layer.out_features);
+                } else if (layer.activation == ActivationType::GELU) {
+                    op_gelu_inplace(y_row, layer.out_features);
+                }
             }
         }
-
         cur_ptr = out_ptr;
         cur_cols = layer.out_features;
     }
 
-    op_softmax_inplace(output.data.data(), batch_size, output.cols);
+    {
+        OperatorProfiler::Scope scope(profiler, ProfileOp::Softmax, layers_.size());
+        op_softmax_inplace(output.data.data(), batch_size, output.cols);
+    }
 }
 
-Tensor InferenceEngine::forward_fused(const Tensor& input) const {
+Tensor InferenceEngine::forward_fused(const Tensor& input, OperatorProfiler* profiler) const {
     ActivationArena arena(std::max<std::size_t>(65536, input.rows * 1024));
     Tensor output(input.rows, output_dim());
-    forward_fused_into(input, output, arena);
+    forward_fused_into(input, output, arena, profiler);
     return output;
 }
 

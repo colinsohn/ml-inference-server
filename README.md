@@ -261,3 +261,8 @@ maximum difference was `0.00115782`, with `100%` top-choice agreement on this
 synthetic fixture. These numbers are not classification accuracy or production
 latency. The earlier weight-only latency report retains its distinct model and
 measurement provenance.
+
+## Operator profiling
+
+Opt-in bounded C++17 per-operator timings and Chrome Trace export are documented in
+[PROFILING.md](PROFILING.md), including ownership, fusion boundaries and a reproducible overhead fixture.
