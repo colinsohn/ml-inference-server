@@ -1,5 +1,7 @@
 #pragma once
 
+#include "ml_inference/profiler.hpp"
+
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -141,11 +143,11 @@ public:
     void add_layer(LinearLayer layer);
 
     // Unfused baseline execution (separate matmul, bias, norm, activation passes)
-    Tensor forward_unfused(const Tensor& input) const;
+    Tensor forward_unfused(const Tensor& input, OperatorProfiler* profiler = nullptr) const;
 
     // Fused execution (single cache-resident pass per layer using pre-allocated buffers)
-    Tensor forward_fused(const Tensor& input) const;
-    void forward_fused_into(const Tensor& input, Tensor& output, ActivationArena& arena) const;
+    Tensor forward_fused(const Tensor& input, OperatorProfiler* profiler = nullptr) const;
+    void forward_fused_into(const Tensor& input, Tensor& output, ActivationArena& arena, OperatorProfiler* profiler = nullptr) const;
 
     // Static ONNX JSON graph importer & shape inference validator against loaded layers
     void verify_onnx_json_topology(const std::string& onnx_json_path) const;

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "compiler": "14.2.0",
+  "simd_backend": "SCALAR_4X_UNROLLED",
+  "model": "deterministic 16-32-4 GELU/LayerNorm/ReLU/Softmax",
+  "warmups": 50,
+  "samples_per_mode": 2000,
+  "unit": "ns",
+  "batches": [
+    {
+      "batch": 1,
+      "disabled": {
+        "p50_ns": 411,
+        "p95_ns": 421
+      },
+      "enabled": {
+        "p50_ns": 551,
+        "p95_ns": 561
+      },
+      "mean_operator_ns": [
+        445.47,
+        50.4825,
+        49.5965
+      ],
+      "p50_overhead_ns": 140,
+      "p50_overhead_percent": 34.06326034063261
+    },
+    {
+      "batch": 32,
+      "disabled": {
+        "p50_ns": 11447,
+        "p95_ns": 12148
+      },
+      "enabled": {
+        "p50_ns": 11578,
+        "p95_ns": 14922
+      },
+      "mean_operator_ns": [
+        11908.7,
+        631.407,
+        616.471
+      ],
+      "p50_overhead_ns": 131,
+      "p50_overhead_percent": 1.1444046475058922
+    }
+  ],
+  "environment": {
+    "system": "Linux",
+    "machine": "x86_64",
+    "python": "3.12.16",
+    "reproduction_build_command": "python3 -B scripts/build_and_test.py (C++17 O3 -Werror profiler target)"
+  },
+  "scope": "C++17 synthetic CPU feedforward model, one caller, reused output/arena, 50 disabled warmups, 2000 alternating-order calls per mode/batch. Reset, export, allocation and parity checks are outside request timings. FusedLinear layer 0, FusedLinear layer 1, Softmax mean times are instrumented measurements including clock overhead. No network, attention, C++20 engine, throughput or production capacity claim."
+}

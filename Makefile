@@ -1,17 +1,14 @@
 CXX ?= clang++
 CXXFLAGS ?= -std=c++17 -O3 -Wall -Wextra -Iinclude
 
-all: build/ml-infer-cli build/test_engine build/test_worker_pool build/test_quantization build/cross_runtime_probe build/test_attention
+all: build/test_attention build/test_profiler build/ml-infer-cli build/test_engine build/test_worker_pool build/test_quantization build/cross_runtime_probe
 
-build/test_attention: tests/test_attention.cpp include/ml_inference/attention.hpp
-	@mkdir -p build
-	$(CXX) $(CXXFLAGS) -Werror -pthread tests/test_attention.cpp -o build/test_attention
 
 build/ml-infer-cli: src/engine.cpp src/http_server.cpp src/main.cpp include/ml_inference/engine.hpp include/ml_inference/http_server.hpp
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -pthread src/engine.cpp src/http_server.cpp src/main.cpp -o build/ml-infer-cli
 
-build/test_engine: src/engine.cpp tests/test_engine.cpp include/ml_inference/engine.hpp
+build/test_engine: src/engine.cpp tests/test_engine.cpp include/ml_inference/engine.hpp include/ml_inference/profiler.hpp
 	@mkdir -p build
 	$(CXX) $(CXXFLAGS) -pthread src/engine.cpp tests/test_engine.cpp -o build/test_engine
 
@@ -32,3 +29,14 @@ test: all
 
 clean:
 	rm -rf build artifacts/*.bin
+
+build/test_profiler: src/engine.cpp tests/test_profiler.cpp include/ml_inference/engine.hpp include/ml_inference/profiler.hpp
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -Werror -pthread src/engine.cpp tests/test_profiler.cpp -o build/test_profiler
+
+# Profiler is included transitively by the C++17 engine header.
+build/ml-infer-cli build/test_engine build/test_worker_pool: include/ml_inference/profiler.hpp
+
+build/test_attention: tests/test_attention.cpp include/ml_inference/attention.hpp
+	@mkdir -p build
+	$(CXX) $(CXXFLAGS) -Werror -pthread tests/test_attention.cpp -o build/test_attention
