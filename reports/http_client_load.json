@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "workers": 4,
+  "queue_capacity": 64,
+  "warmups": 10,
+  "fixture": "repeated first golden row, synthetic model",
+  "model_sha256": "38e9640119578c7f89d000ad5cdd9c1ac3dd454107425e4aa9c95c6cf6968c96",
+  "golden_max_absolute_error": 2.983837127379374e-08,
+  "python": "3.12.16",
+  "machine": "x86_64",
+  "runs": [
+    {
+      "requests": 100,
+      "concurrency": 1,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.09785206800000879,
+      "goodput_requests_per_second": 1021.9508084386221,
+      "all_attempt_latency_ms": {
+        "p50": 0.8991160000277887,
+        "p95": 1.3638010000249778,
+        "p99": 1.5407660000050782
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. No coordinated-omission correction, production capacity or batching-policy comparison."
+    },
+    {
+      "requests": 100,
+      "concurrency": 4,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.0733372960000338,
+      "goodput_requests_per_second": 1363.5626816668275,
+      "all_attempt_latency_ms": {
+        "p50": 2.683786999966742,
+        "p95": 4.095820000031836,
+        "p99": 6.286368999951719
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. No coordinated-omission correction, production capacity or batching-policy comparison."
+    },
+    {
+      "requests": 100,
+      "concurrency": 16,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.0906678949999673,
+      "goodput_requests_per_second": 1102.9262342534373,
+      "all_attempt_latency_ms": {
+        "p50": 10.829813999976068,
+        "p95": 19.586110000034296,
+        "p99": 22.435981000000993
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. No coordinated-omission correction, production capacity or batching-policy comparison."
+    }
+  ],
+  "limitations": "One finite run/config, fixed server admission settings, no batching-policy comparison, hardware tuning, realistic arrivals or production capacity claim."
+}
