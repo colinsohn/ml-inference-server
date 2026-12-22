@@ -271,3 +271,9 @@ Opt-in bounded C++17 per-operator timings and Chrome Trace export are documented
 
 See [PYTHON_CLIENT.md](PYTHON_CLIENT.md) for validated HTTP predictions and a bounded
 closed-loop probe with explicit SLA goodput and error accounting.
+
+## Minimal local container
+
+[DEPLOYMENT.md](DEPLOYMENT.md) documents the multi-stage C++ runtime, required real
+Docker golden-parity gate and Cloud Run readiness blockers. No cloud deployment
+or production capacity is claimed.
