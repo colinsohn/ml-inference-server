@@ -88,6 +88,18 @@ class TestHttpInferenceServer(unittest.TestCase):
                 )
                 self.assertLess(max_diff, 1e-6)
 
+                # Real C++ server path for dependency-free SDK and bounded closed-loop probe.
+                from python.client import InferenceClient, InferenceError
+                from python.load_probe import run_load
+                client = InferenceClient(base_url, "fraud_scorer", len(golden["expected_outputs"][0]))
+                self.assertLess(max(abs(a-b) for a,b in zip(client.predict(sample0),
+                                golden["expected_outputs"][0])), 1e-6)
+                probe = run_load(client, sample0, requests=12, concurrency=3, sla_ms=1000)
+                self.assertEqual(probe["outcomes"], {"success": 12})
+                with self.assertRaises(InferenceError) as missing:
+                    InferenceClient(base_url, "unknown", 2).predict(sample0)
+                self.assertEqual(missing.exception.status, 404)
+
                 # 3. 16 concurrent HTTP prediction requests
                 def call_sample(idx: int) -> int:
                     vec = list(flat_floats[idx * cols : (idx + 1) * cols])
@@ -141,7 +153,7 @@ class TestHttpInferenceServer(unittest.TestCase):
                 # 5. GET /metrics Prometheus exposition verification
                 st_m, metrics_txt = self._http_request(f"{base_url}/metrics")
                 self.assertEqual(st_m, 200)
-                self.assertIn("ml_infer_requests_completed_total 17", metrics_txt)
+                self.assertIn("ml_infer_requests_completed_total 30", metrics_txt)
                 self.assertIn("ml_infer_requests_shed_deadline_total 1", metrics_txt)
                 self.assertIn("ml_infer_arena_heap_reallocations_total 0", metrics_txt)
             finally:

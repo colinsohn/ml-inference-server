@@ -266,3 +266,8 @@ measurement provenance.
 
 Opt-in bounded C++17 per-operator timings and Chrome Trace export are documented in
 [PROFILING.md](PROFILING.md), including ownership, fusion boundaries and a reproducible overhead fixture.
+
+## Python loopback client
+
+See [PYTHON_CLIENT.md](PYTHON_CLIENT.md) for validated HTTP predictions and a bounded
+closed-loop probe with explicit SLA goodput and error accounting.

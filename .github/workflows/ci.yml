@@ -32,3 +32,6 @@ jobs:
 
       - name: Build C++17 & C++20 binaries, run unit tests, verify PyTorch/ONNX/C++ parity & benchmark
         run: python -B scripts/build_and_test.py
+
+      - name: Verify loopback Python client and closed-loop load audit
+        run: python -B scripts/http_load_audit.py --output /tmp/http-load-audit.json
