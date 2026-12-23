@@ -35,3 +35,12 @@ jobs:
 
       - name: Verify loopback Python client and closed-loop load audit
         run: python -B scripts/http_load_audit.py --output /tmp/http-load-audit.json
+
+      - name: Build minimal runtime and verify real container golden parity
+        run: python -B scripts/container_smoke.py --output /tmp/container-smoke.json
+      - name: Preserve container verification receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: inference-container-smoke
+          path: /tmp/container-smoke.json
+          if-no-files-found: error

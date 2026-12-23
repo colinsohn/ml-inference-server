@@ -1,0 +1,8 @@
+# Build context contains only the C++ compile inputs, never model/data/env files.
+**
+!Dockerfile
+!Makefile
+!include/
+!include/**
+!src/
+!src/**
