@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "train_rows": 512,
+  "calibration_rows": 128,
+  "evaluation_rows": 256,
+  "calibration_rows_read": 128,
+  "epochs": 30,
+  "seeds": [
+    20261222,
+    20261223,
+    20261224
+  ],
+  "fp32_max_error": 5.960464477539063e-08,
+  "int8_max_error": 0.005971729755401611,
+  "int8_rmse": 0.0007191409349396811,
+  "versions": {
+    "torch": "2.16.0+cpu",
+    "onnx": "1.24.0",
+    "onnxruntime": "1.32.0",
+    "numpy": "2.3.5",
+    "matplotlib": "3.10.8"
+  },
+  "split_sha256": {
+    "train": "3861c1a5f963aee15f7bf14bcf721a9b9fe5e3b11b655fc294283922f69376e5",
+    "calibration": "ab29b50a6e87610e4a486e9d69c3ff0af0a7c73ffe02fe8ab7e6ffcfcfd0c8c3",
+    "evaluation": "bfea22884d7ac38a7abfd4a88c2fc1a4f00df3ca54882da5d35fda14c1ec5e57"
+  },
+  "onnx_sha256": {
+    "fp32.onnx": "91a067f00f3e9dede238f9b3b2b6f206a7f3a0b9f77bd4438dc2014771a3cc06",
+    "int8.onnx": "c7a33ec231619841348a53736c13cc94155da933b5957be072e59fc3e19f5c7f"
+  },
+  "scope": "Synthetic CPU tutorial; ORT QDQ approximation only. No task accuracy, C++ INT8 serving, speedup or capacity claim.",
+  "notebook_sha256": "730131041ec5d24ed69bcafe6f6f19d942b22c2dc78665ef995ac30bb5409576"
+}

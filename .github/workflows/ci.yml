@@ -44,3 +44,6 @@ jobs:
           name: inference-container-smoke
           path: /tmp/container-smoke.json
           if-no-files-found: error
+
+      - name: Execute synthetic export and calibrated QDQ notebook
+        run: python -B scripts/notebook_smoke.py --output /tmp/notebook-parity.json
