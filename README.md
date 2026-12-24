@@ -277,3 +277,20 @@ closed-loop probe with explicit SLA goodput and error accounting.
 [DEPLOYMENT.md](DEPLOYMENT.md) documents the multi-stage C++ runtime, required real
 Docker golden-parity gate and Cloud Run readiness blockers. No cloud deployment
 or production capacity is claimed.
+
+## Synthetic training/export/quantization notebook
+
+[notebooks/synthetic_export_quantization.ipynb](notebooks/synthetic_export_quantization.ipynb)
+runs CPU PyTorch training, explicit ONNX export, calibration-only static INT8 QDQ,
+held-out execution parity and Matplotlib plots. Install requirements plus CPU
+PyTorch, then Run All in Jupyter/Colab, or execute the committed cells headlessly:
+
+```sh
+python -B scripts/notebook_smoke.py --output /tmp/notebook-parity.json
+```
+
+CI requires the same code cells and frozen parity bounds. Hosted Colab execution
+has not been claimed; use a CPU kernel with the stated dependencies. Generated
+labels are a toy rule, not real task accuracy; calibration and evaluation splits
+are distinct. Raw ONNX files live temporarily and are cleaned up. The QDQ artifact
+is for ONNX Runtime, not the C++17 HTTP or C++20 weight-only INT8 serving paths.
