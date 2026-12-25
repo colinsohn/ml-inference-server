@@ -294,3 +294,9 @@ has not been claimed; use a CPU kernel with the stated dependencies. Generated
 labels are a toy rule, not real task accuracy; calibration and evaluation splits
 are distinct. Raw ONNX files live temporarily and are cleaned up. The QDQ artifact
 is for ONNX Runtime, not the C++17 HTTP or C++20 weight-only INT8 serving paths.
+
+## Batch/thread/precision Pareto sweep
+
+[PARETO_BENCHMARK.md](PARETO_BENCHMARK.md) defines the 18-configuration C++20
+kernel sweep, raw repetitions, latency boundaries and descriptive frontier.
+It does not establish HTTP batching-policy or production-capacity results.

@@ -56,6 +56,7 @@ def run_audit(probe):
     import onnx
     from onnx import helper, numpy_helper, TensorProto
     import onnxruntime as ort
+    ort.disable_telemetry_events()
     import torch
     if sys.byteorder != "little":
         raise RuntimeError("the existing MLIS fixture format requires little-endian host order")
