@@ -47,3 +47,6 @@ jobs:
 
       - name: Execute synthetic export and calibrated QDQ notebook
         run: python -B scripts/notebook_smoke.py --output /tmp/notebook-parity.json
+
+      - name: Verify full batch caller-thread precision Pareto grid
+        run: python -B scripts/pareto_benchmark.py --iterations 100 --repeats 2 --output /tmp/pareto-smoke.json

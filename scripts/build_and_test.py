@@ -24,6 +24,8 @@ def find_cxx() -> str:
 
 
 def main() -> int:
+    import onnxruntime as ort
+    ort.disable_telemetry_events()
     cxx = find_cxx()
     BUILD_DIR.mkdir(parents=True, exist_ok=True)
     ARTIFACTS_DIR.mkdir(parents=True, exist_ok=True)
