@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import os
 import math
 from pathlib import Path
 import platform
@@ -51,6 +52,7 @@ def fixture():
 
 
 def run_audit(probe):
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     # Required dependencies: missing runtimes raise an error, never a skipped/pass result.
     import numpy as np
     import onnx

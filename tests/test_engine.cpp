@@ -302,11 +302,30 @@ void test_model_registry_hot_reload_and_worker_pool_concurrency_and_shedding() {
     assert(metrics.requests_shed_deadline == 1);
     assert(metrics.total_arena_heap_reallocations == 0);
 
+    // Bounded batch rows share the same queued deadline and atomic output.
+    std::vector<float> batch;
+    for(int i=0;i<4;++i) batch.insert(batch.end(),sample.begin(),sample.end());
+    auto batch_result = pool.submit_sync("fraud_scorer", batch, 500000, 4);
+    auto expected_batch = engine_v2->forward_fused(ref_in);
+    assert(batch_result.status == ml_inference::WorkerStatus::OK);
+    assert(batch_result.probabilities.size() == 4*expected_batch.size());
+    for(size_t i=0;i<batch_result.probabilities.size();++i)
+        assert(std::abs(batch_result.probabilities[i]-expected_batch.data[i%expected_batch.size()])<1e-6);
+    for(size_t rows : {size_t(0),size_t(17)})
+        assert(pool.submit_sync("fraud_scorer", batch, 500000, rows).status == ml_inference::WorkerStatus::INVALID_INPUT);
+    assert(pool.submit_sync("fraud_scorer", batch, 0, 4).status == ml_inference::WorkerStatus::DEADLINE_EXCEEDED);
+    batch.pop_back();
+    assert(pool.submit_sync("fraud_scorer", batch, 500000, 4).status == ml_inference::WorkerStatus::INVALID_INPUT);
+
     // 4. Deterministic overload shedding when max_queue_depth == 0
     ml_inference::ModelServingPool zero_q_pool(registry, /*num_workers=*/1, /*max_queue_depth=*/0);
     auto shed_res = zero_q_pool.submit_sync("fraud_scorer", sample, /*timeout_us=*/50000);
     assert(shed_res.status == ml_inference::WorkerStatus::OVERLOAD_SHED);
     assert(zero_q_pool.metrics().requests_shed_overload == 1);
+    std::vector<float> bounded_batch;
+    for(int i=0;i<4;++i) bounded_batch.insert(bounded_batch.end(),sample.begin(),sample.end());
+    assert(zero_q_pool.submit_sync("fraud_scorer",bounded_batch,50000,4).status == ml_inference::WorkerStatus::OVERLOAD_SHED);
+    assert(zero_q_pool.metrics().requests_shed_overload == 2);
 }
 
 }  // namespace

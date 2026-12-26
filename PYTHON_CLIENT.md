@@ -34,8 +34,45 @@ separate admission/deadline budget. Inputs must be finite numbers and fit the
 nonnegative normalized probabilities; malformed/oversized output fails closed.
 `InferenceError` distinguishes HTTP status, transport and invalid responses.
 
-This is the client/load foundation for Day 16. Comparing batching policies is
-still outstanding: current HTTP serving handles individual feature vectors and
-this fixture does not enable dynamic batching. Do not mark the full milestone
-complete from these fixed-policy measurements. Existing attention/C++20 and
+The original single-row audit remains historical baseline evidence. The bounded
+explicit-client policy comparison below extends that foundation; it does not
+enable dynamic coalescing of independently arriving HTTP requests. Existing attention/C++20 and
 historical benchmark reports describe different paths and provenance.
+
+## Explicit bounded request batches
+
+`predict_batch(rows, timeout_ms=200)` accepts 1..16 equally sized nonempty feature
+rows and returns one probability vector per row. The batch route is
+`POST /v1/models/{model}:predict-batch/{rows}` with row-major flattened `features`;
+the original single-row route remains compatible. Responses contain flat
+row-major probabilities, `batch_rows`, `output_dim`; legacy `predicted_class`
+refers to the first row. The SDK validates every row's probability sum.
+
+Each batch is one task in the existing bounded serving queue with its model
+snapshot and queue-deadline/admission checks. No direct inference bypass is added.
+Queue capacity and Prometheus completed counts are **requests**, not rows; each
+HTTP request retains the 64 KiB body limit and batch cap16. Per-worker activation
+arena capacity remains fixed; oversized model/batch requirements fail rather than
+growing it. Deadline/admission estimates are heuristic and do not promise a hard
+end-to-end execution bound. HTTP timeout_ms now rejects nonfinite/out-of-range
+values before integer conversion (0..60000 ms; zero retains deadline rejection).
+
+```python
+probabilities = client.predict_batch([[0.0]*16 for _ in range(4)])
+report = run_load(client, [0.0]*16, requests=100, concurrency=4,
+                  sla_ms=200, batch_rows=4)
+```
+
+`goodput_items_per_second` counts compliant whole-batch rows; request goodput is
+still reported separately. Batch latency is measured from ready-batch submission
+to response validation, excluding time to collect rows. This is explicit caller
+batching, not automatic coalescing of independent requests.
+
+Run `python -B scripts/http_load_audit.py --batch-policies --output /tmp/batch-policies.json`
+for the declared request policies 1/4/16 rows × concurrency1/4/16, fixed server
+workers4/queue64. Each policy gets ten warmups and every policy is checked against
+golden output before measurement; then 100 requests/config in fixed order. The
+saved report retains all nine configurations. One warm-cache finite run has
+coordinated omission/order effects, not sustained production capacity or a
+statistically significant scaling result. Day16 covers this explicit-client
+policy comparison; dynamic cross-request batching remains outside HTTP serving.
