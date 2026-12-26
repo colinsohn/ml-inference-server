@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 import platform
 import shutil
@@ -24,6 +25,7 @@ def find_cxx() -> str:
 
 
 def main() -> int:
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     import onnxruntime as ort
     ort.disable_telemetry_events()
     cxx = find_cxx()

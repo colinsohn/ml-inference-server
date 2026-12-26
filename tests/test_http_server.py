@@ -100,6 +100,23 @@ class TestHttpInferenceServer(unittest.TestCase):
                     InferenceClient(base_url, "unknown", 2).predict(sample0)
                 self.assertEqual(missing.exception.status, 404)
 
+                batch_inputs = [list(flat_floats[i*cols:(i+1)*cols]) for i in range(4)]
+                batch_output = client.predict_batch(batch_inputs)
+                for i, row in enumerate(batch_output):
+                    self.assertLess(max(abs(a-b) for a,b in zip(row, golden["expected_outputs"][i])), 1e-6)
+                for count in ("0", "17", "999", "x", "1.5"):
+                    status, _ = self._http_request(f"{base_url}/v1/models/fraud_scorer:predict-batch/{count}",
+                        method="POST", payload=json.dumps({"features":sample0}).encode())
+                    self.assertEqual(status,400)
+                with self.assertRaises(InferenceError) as malformed:
+                    client.predict_batch([[1],[2]])
+                self.assertEqual(malformed.exception.status,400)
+
+                for budget in (-1, 1e308, "invalid"):
+                    status, _ = self._http_request(f"{base_url}/v1/models/fraud_scorer:predict-batch/1",
+                        method="POST", payload=json.dumps({"features":sample0,"timeout_ms":budget}).encode())
+                    self.assertEqual(status,400)
+
                 # 3. 16 concurrent HTTP prediction requests
                 def call_sample(idx: int) -> int:
                     vec = list(flat_floats[idx * cols : (idx + 1) * cols])
@@ -153,7 +170,7 @@ class TestHttpInferenceServer(unittest.TestCase):
                 # 5. GET /metrics Prometheus exposition verification
                 st_m, metrics_txt = self._http_request(f"{base_url}/metrics")
                 self.assertEqual(st_m, 200)
-                self.assertIn("ml_infer_requests_completed_total 30", metrics_txt)
+                self.assertIn("ml_infer_requests_completed_total 31", metrics_txt)
                 self.assertIn("ml_infer_requests_shed_deadline_total 1", metrics_txt)
                 self.assertIn("ml_infer_arena_heap_reallocations_total 0", metrics_txt)
             finally:

@@ -34,6 +34,16 @@ class InferenceClient:
         self.model, self.output_dim, self.timeout = model, output_dim, timeout_seconds
 
     def predict(self, features, timeout_ms=200):
+        return self._request(features, timeout_ms)
+
+    def predict_batch(self, rows, timeout_ms=200):
+        rows = [list(row) for row in rows]
+        if not 1 <= len(rows) <= 16 or not rows[0] or any(len(row) != len(rows[0]) for row in rows):
+            raise ValueError('batch must have 1..16 equally sized nonempty rows')
+        flat = self._request([x for row in rows for x in row], timeout_ms, len(rows))
+        return [flat[i*self.output_dim:(i+1)*self.output_dim] for i in range(len(rows))]
+
+    def _request(self, features, timeout_ms, rows=1):
         values = list(features)
         if (not values or any(type(x) not in (int, float) or not math.isfinite(x) for x in values)
                 or type(timeout_ms) is not int or not 1 <= timeout_ms <= 60000):
@@ -41,7 +51,8 @@ class InferenceClient:
         payload = json.dumps({'features': values, 'timeout_ms': timeout_ms}, allow_nan=False).encode()
         if len(payload) > 65536:
             raise ValueError('request exceeds server body cap')
-        request = urllib.request.Request(self.url, data=payload, headers={'Content-Type': 'application/json'})
+        target = self.url if rows == 1 else self.url.removesuffix(':predict') + f':predict-batch/{rows}'
+        request = urllib.request.Request(target, data=payload, headers={'Content-Type': 'application/json'})
         # Each request has independent transport state. Ignore proxy environment;
         # redirect responses remain errors instead of moving inference data elsewhere.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
@@ -60,10 +71,14 @@ class InferenceClient:
             parsed = json.loads(body)
             probabilities = parsed['probabilities']
             if (parsed['model'] != self.model or not isinstance(probabilities, list)
-                    or len(probabilities) != self.output_dim
+                    or len(probabilities) != self.output_dim * rows
+                    or type(parsed.get('batch_rows', 1)) is not int
+                    or parsed.get('batch_rows', 1) != rows
+                    or parsed.get('output_dim', self.output_dim) != self.output_dim
                     or any(type(x) not in (int, float) or not math.isfinite(x) or not 0 <= x <= 1
                            for x in probabilities)
-                    or abs(sum(probabilities) - 1) > 1e-5):
+                    or any(abs(sum(probabilities[i*self.output_dim:(i+1)*self.output_dim]) - 1) > 1e-5
+                           for i in range(rows))):
                 raise ValueError('invalid probabilities')
         except (ValueError, KeyError, TypeError, UnicodeError):
             raise InferenceError('invalid_response') from None
