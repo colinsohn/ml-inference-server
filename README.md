@@ -1,5 +1,9 @@
 # ML Inference Server (`ml-inference-server`)
 
+Start with the [fresh-clone walkthrough](WALKTHROUGH.md): one command builds in
+a disposable workspace, demonstrates real loopback predictions and preserves
+source-bound success/failure receipts without changing historical reports.
+
 ## C++17 causal attention and bounded KV cache
 
 `include/ml_inference/attention.hpp` provides a per-sequence multi-head scaled

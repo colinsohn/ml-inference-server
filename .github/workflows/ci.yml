@@ -32,23 +32,13 @@ jobs:
           python -m pip install --index-url https://download.pytorch.org/whl/cpu torch
           python -m pip install -r requirements.txt
 
-      - name: Build C++17 & C++20 binaries, run unit tests, verify PyTorch/ONNX/C++ parity & benchmark
-        run: python -B scripts/build_and_test.py
+      - name: Reproduce isolated build, loopback demo, notebook, Pareto and real container
+        run: python -B scripts/reproduce.py --use-current-env --output /tmp/inference-walkthrough
 
-      - name: Verify loopback Python client and closed-loop load audit
-        run: python -B scripts/http_load_audit.py --batch-policies --output /tmp/http-load-audit.json
-
-      - name: Build minimal runtime and verify real container golden parity
-        run: python -B scripts/container_smoke.py --output /tmp/container-smoke.json
-      - name: Preserve container verification receipt
+      - name: Preserve source-bound walkthrough receipts and failure logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: inference-container-smoke
-          path: /tmp/container-smoke.json
+          name: inference-walkthrough
+          path: /tmp/inference-walkthrough
           if-no-files-found: error
-
-      - name: Execute synthetic export and calibrated QDQ notebook
-        run: python -B scripts/notebook_smoke.py --output /tmp/notebook-parity.json
-
-      - name: Verify full batch caller-thread precision Pareto grid
-        run: python -B scripts/pareto_benchmark.py --iterations 100 --repeats 2 --output /tmp/pareto-smoke.json
