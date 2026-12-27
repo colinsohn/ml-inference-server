@@ -122,11 +122,14 @@ def reproduce(output, *, root=ROOT, current_env=False, skip_container=False):
                 # A successful child must also leave a readable evidence artifact.
                 json.loads(artifact.read_text())
                 receipt['artifacts'][artifact.name] = digest(artifact)
+            versions = output / 'versions.json'
             run_step('versions', [python, '-c',
-                     'import json,torch,onnx,onnxruntime,numpy,matplotlib; '
-                     'print(json.dumps({m.__name__:m.__version__ for m in '
-                     '(torch,onnx,onnxruntime,numpy,matplotlib)}))'], source, output, receipt, env)
-            receipt['dependency_versions'] = json.loads((output / 'versions.log').read_text())
+                     'import json,sys,torch,onnx,onnxruntime,numpy,matplotlib; '
+                     'from pathlib import Path; '
+                     'Path(sys.argv[1]).write_text(json.dumps({m.__name__:m.__version__ for m in '
+                     '(torch,onnx,onnxruntime,numpy,matplotlib)}))', str(versions)], source, output, receipt, env)
+            receipt['dependency_versions'] = json.loads(versions.read_text())
+            receipt['artifacts'][versions.name] = digest(versions)
             receipt['complete'] = not skip_container
             receipt['status'] = 'passed' if receipt['complete'] else 'partial'
     except Exception as error:
@@ -135,6 +138,7 @@ def reproduce(output, *, root=ROOT, current_env=False, skip_container=False):
         receipt['error'] = {'type': type(error).__name__, 'message': str(error)}
     finally:
         (output / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
+    print(json.dumps(receipt, indent=2), flush=True)
     print(f'{receipt["status"]}: {output / "receipt.json"}', flush=True)
     return 1 if receipt['status'] == 'failed' else 0
 

@@ -78,7 +78,8 @@ class ReproductionTests(unittest.TestCase):
             if '--output' in command:
                 Path(command[command.index('--output') + 1]).write_text('{}')
             if name == 'versions':
-                (output / 'versions.log').write_text('{}')
+                (output / 'versions.log').write_text('diagnostic warning\n')
+                (output / 'versions.json').write_text('{}')
         with tempfile.TemporaryDirectory() as tmp:
             for skip in (True, False):
                 output = Path(tmp) / str(skip)
@@ -110,7 +111,8 @@ class ReproductionTests(unittest.TestCase):
             if '--output' in command:
                 Path(command[command.index('--output') + 1]).write_text('{}')
             if name == 'versions':
-                (output / 'versions.log').write_text('{}')
+                (output / 'versions.log').write_text('diagnostic warning\n')
+                (output / 'versions.json').write_text('{}')
         with tempfile.TemporaryDirectory() as tmp:
             class CleanupFailure:
                 def __enter__(self):
