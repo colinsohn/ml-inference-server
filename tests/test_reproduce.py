@@ -104,6 +104,29 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(receipt['steps'][-1]['name'], 'loopback-batches')
             self.assertEqual(receipt['error']['type'], 'FileNotFoundError')
 
+    def test_cleanup_failure_cannot_leave_a_passed_receipt(self):
+        def fake_step(name, command, cwd, output, receipt, env, timeout=900):
+            receipt['steps'].append({'name': name, 'status': 'passed'})
+            if '--output' in command:
+                Path(command[command.index('--output') + 1]).write_text('{}')
+            if name == 'versions':
+                (output / 'versions.log').write_text('{}')
+        with tempfile.TemporaryDirectory() as tmp:
+            class CleanupFailure:
+                def __enter__(self):
+                    return tmp
+                def __exit__(self, *args):
+                    raise OSError('synthetic cleanup failure')
+            output = Path(tmp) / 'receipt'
+            with patch.object(r.tempfile, 'TemporaryDirectory', return_value=CleanupFailure()), \
+                 patch.object(r, 'snapshot', return_value={}), \
+                 patch.object(r, 'run_step', side_effect=fake_step):
+                self.assertEqual(r.reproduce(output, current_env=True), 1)
+            receipt = json.loads((output / 'receipt.json').read_text())
+            self.assertEqual(receipt['status'], 'failed')
+            self.assertFalse(receipt['complete'])
+            self.assertEqual(receipt['error']['type'], 'OSError')
+
 
 if __name__ == '__main__':
     unittest.main()

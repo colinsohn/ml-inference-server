@@ -130,6 +130,8 @@ def reproduce(output, *, root=ROOT, current_env=False, skip_container=False):
             receipt['complete'] = not skip_container
             receipt['status'] = 'passed' if receipt['complete'] else 'partial'
     except Exception as error:
+        receipt['status'] = 'failed'
+        receipt['complete'] = False
         receipt['error'] = {'type': type(error).__name__, 'message': str(error)}
     finally:
         (output / 'receipt.json').write_text(json.dumps(receipt, indent=2) + '\n')
