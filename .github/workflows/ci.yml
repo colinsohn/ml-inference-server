@@ -13,6 +13,8 @@ jobs:
   verify:
     name: C++17/C++20 Engine, PyTorch/ONNX Export & Numerical Parity Verification
     runs-on: ubuntu-latest
+    env:
+      ORT_DISABLE_TELEMETRY: "1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -34,7 +36,7 @@ jobs:
         run: python -B scripts/build_and_test.py
 
       - name: Verify loopback Python client and closed-loop load audit
-        run: python -B scripts/http_load_audit.py --output /tmp/http-load-audit.json
+        run: python -B scripts/http_load_audit.py --batch-policies --output /tmp/http-load-audit.json
 
       - name: Build minimal runtime and verify real container golden parity
         run: python -B scripts/container_smoke.py --output /tmp/container-smoke.json

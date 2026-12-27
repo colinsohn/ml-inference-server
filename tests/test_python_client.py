@@ -41,3 +41,19 @@ class ClientTests(unittest.TestCase):
         self.assertEqual(report['outcomes'], {'success':1})
         self.assertEqual(report['sla_compliant_successes'], 0)
         self.assertEqual(report['all_attempt_latency_ms']['p99'], 201)
+
+    def test_batch_validation_and_item_goodput(self):
+        client = InferenceClient('http://localhost', 'model', 2)
+        for rows in ([], [[]], [[1],[1,2]], [[1]]*17):
+            with self.assertRaises(ValueError):
+                client.predict_batch(rows)
+        payload = json.dumps({'model':'model','batch_rows':2,'output_dim':2,
+                              'probabilities':[0.2,0.8,0.4,0.6]}).encode()
+        with patch('urllib.request.OpenerDirector.open') as op:
+            op.return_value.__enter__.return_value.read.return_value = payload
+            self.assertEqual(client.predict_batch([[1],[2]]), [[0.2,0.8],[0.4,0.6]])
+        with patch.object(client, 'predict_batch', return_value=[[0.5,0.5]]*4), \
+             patch('python.load_probe.time.perf_counter', side_effect=[0,0,.01,.02]):
+            report = run_load(client, [1], requests=1, concurrency=1, sla_ms=200, batch_rows=4)
+        self.assertEqual(report['sla_compliant_items'],4)
+        self.assertEqual(report['goodput_items_per_second'],200)

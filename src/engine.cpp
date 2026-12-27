@@ -782,7 +782,8 @@ void ModelServingPool::shutdown() {
 std::future<WorkerResult> ModelServingPool::submit_async(
     const std::string& model_name,
     std::vector<float> features,
-    uint64_t timeout_us
+    uint64_t timeout_us,
+    std::size_t batch_rows
 ) {
     requests_submitted_.fetch_add(1, std::memory_order_relaxed);
     std::promise<WorkerResult> prom;
@@ -797,7 +798,9 @@ std::future<WorkerResult> ModelServingPool::submit_async(
         return fut;
     }
 
-    if (features.size() != engine->input_dim()) {
+    if (batch_rows == 0 || batch_rows > 16 || features.size() % batch_rows != 0 ||
+        features.size() / batch_rows != engine->input_dim() ||
+        std::any_of(features.begin(), features.end(), [](float v) { return !std::isfinite(v); })) {
         WorkerResult res;
         res.status = WorkerStatus::INVALID_INPUT;
         res.error_message = "Expected " + std::to_string(engine->input_dim()) +
@@ -841,6 +844,7 @@ std::future<WorkerResult> ModelServingPool::submit_async(
         PendingTask task;
         task.engine = std::move(engine);
         task.features = std::move(features);
+        task.batch_rows = batch_rows;
         task.submitted_at = now;
         task.deadline = now + std::chrono::microseconds(timeout_us);
         task.promise = std::move(prom);
@@ -853,9 +857,10 @@ std::future<WorkerResult> ModelServingPool::submit_async(
 WorkerResult ModelServingPool::submit_sync(
     const std::string& model_name,
     const std::vector<float>& features,
-    uint64_t timeout_us
+    uint64_t timeout_us,
+    std::size_t batch_rows
 ) {
-    return submit_async(model_name, features, timeout_us).get();
+    return submit_async(model_name, features, timeout_us, batch_rows).get();
 }
 
 void ModelServingPool::worker_loop(std::size_t /*worker_idx*/) {
@@ -885,9 +890,9 @@ void ModelServingPool::worker_loop(std::size_t /*worker_idx*/) {
 
         WorkerResult res;
         try {
-            Tensor input(1, task.engine->input_dim());
+            Tensor input(task.batch_rows, task.engine->input_dim());
             std::memcpy(input.data.data(), task.features.data(), task.features.size() * sizeof(float));
-            Tensor output(1, task.engine->output_dim());
+            Tensor output(task.batch_rows, task.engine->output_dim());
             const std::size_t reallocs_before = arena.heap_reallocations();
             task.engine->forward_fused_into(input, output, arena);
             const std::size_t reallocs_after = arena.heap_reallocations();
@@ -908,7 +913,7 @@ void ModelServingPool::worker_loop(std::size_t /*worker_idx*/) {
             res.status = WorkerStatus::OK;
             res.probabilities = std::move(output.data);
             std::size_t best_cls = 0;
-            for (std::size_t i = 1; i < res.probabilities.size(); ++i) {
+            for (std::size_t i = 1; i < task.engine->output_dim(); ++i) {
                 if (res.probabilities[i] > res.probabilities[best_cls]) {
                     best_cls = i;
                 }

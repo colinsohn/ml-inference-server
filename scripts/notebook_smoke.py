@@ -12,6 +12,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
+    os.environ['ORT_DISABLE_TELEMETRY'] = '1'
     os.environ['MPLBACKEND'] = 'Agg'
     raw = (ROOT / 'notebooks/synthetic_export_quantization.ipynb').read_bytes()
     notebook = json.loads(raw)

@@ -83,18 +83,21 @@ bool parse_predict_payload(
         return false;
     }
 
-    // Optional "timeout_ms" field
-    const std::size_t timeout_key = body.find("\"timeout_ms\"");
+    // Bound numeric conversion before casting to the worker deadline budget.
+    const auto timeout_key = body.find("\"timeout_ms\"");
     if (timeout_key != std::string::npos) {
-        const std::size_t t_colon = body.find(':', timeout_key + 12);
-        if (t_colon != std::string::npos) {
-            const char* start_ptr = body.c_str() + t_colon + 1;
-            char* end_ptr = nullptr;
-            const double ms = std::strtod(start_ptr, &end_ptr);
-            if (end_ptr != start_ptr && std::isfinite(ms) && ms >= 0.0) {
-                timeout_us_out = static_cast<uint64_t>(ms * 1000.0);
-            }
+        const auto colon = body.find(':', timeout_key + 12);
+        if (colon == std::string::npos) { error_out = "Missing timeout value"; return false; }
+        const char* value = body.c_str() + colon + 1;
+        char* end = nullptr;
+        errno = 0;
+        const double ms = std::strtod(value, &end);
+        if (end == value || errno == ERANGE || !std::isfinite(ms) || ms < 0 || ms > 60000) {
+            error_out = "timeout_ms must be finite in [0,60000]"; return false;
         }
+        while (*end && std::isspace(static_cast<unsigned char>(*end))) ++end;
+        if (*end != ',' && *end != '}') { error_out = "Invalid timeout delimiter"; return false; }
+        timeout_us_out = static_cast<uint64_t>(ms * 1000.0);
     }
 
     return true;
@@ -342,12 +345,26 @@ void HttpInferenceServer::handle_client(int client_fd) {
         return;
     }
 
+    std::string route_path = path;
+    std::size_t batch_rows = 1;
+    const std::string batch_marker = ":predict-batch/";
+    const auto batch_pos = path.rfind(batch_marker);
+    if (method == "POST" && batch_pos != std::string::npos) {
+        const auto count = path.substr(batch_pos + batch_marker.size());
+        if (count.empty() || count.size() > 2 ||
+            count.find_first_not_of("0123456789") != std::string::npos ||
+            (batch_rows = static_cast<std::size_t>(std::stoul(count))) == 0 || batch_rows > 16) {
+            send_all(client_fd, build_http_response(400, "Bad Request", "application/json", "{\"error\":\"batch rows must be 1..16\"}\n"));
+            return;
+        }
+        route_path = path.substr(0, batch_pos) + ":predict";
+    }
     const std::string prefix = "/v1/models/";
     const std::string suffix = ":predict";
-    if (method == "POST" && path.size() > prefix.size() + suffix.size() &&
-        path.compare(0, prefix.size(), prefix) == 0 &&
-        path.compare(path.size() - suffix.size(), suffix.size(), suffix) == 0) {
-        const std::string model_name = path.substr(prefix.size(), path.size() - prefix.size() - suffix.size());
+    if (method == "POST" && route_path.size() > prefix.size() + suffix.size() &&
+        route_path.compare(0, prefix.size(), prefix) == 0 &&
+        route_path.compare(route_path.size() - suffix.size(), suffix.size(), suffix) == 0) {
+        const std::string model_name = route_path.substr(prefix.size(), route_path.size() - prefix.size() - suffix.size());
 
         std::vector<float> features;
         uint64_t timeout_us = 50000;
@@ -360,7 +377,7 @@ void HttpInferenceServer::handle_client(int client_fd) {
             return;
         }
 
-        WorkerResult res = pool_->submit_sync(model_name, features, timeout_us);
+        WorkerResult res = pool_->submit_sync(model_name, features, timeout_us, batch_rows);
         if (res.status == WorkerStatus::MODEL_NOT_FOUND) {
             send_all(
                 client_fd,
@@ -399,7 +416,8 @@ void HttpInferenceServer::handle_client(int client_fd) {
         for (std::size_t i = 0; i < res.probabilities.size(); ++i) {
             oss << res.probabilities[i] << (i + 1 < res.probabilities.size() ? "," : "");
         }
-        oss << "]}\n";
+        oss << "],\"batch_rows\":" << batch_rows
+            << ",\"output_dim\":" << res.probabilities.size() / batch_rows << "}\n";
         send_all(client_fd, build_http_response(200, "OK", "application/json", oss.str()));
         return;
     }

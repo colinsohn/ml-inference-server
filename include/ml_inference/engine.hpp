@@ -306,13 +306,15 @@ public:
     WorkerResult submit_sync(
         const std::string& model_name,
         const std::vector<float>& features,
-        uint64_t timeout_us = 50000
+        uint64_t timeout_us = 50000,
+        std::size_t batch_rows = 1
     );
 
     std::future<WorkerResult> submit_async(
         const std::string& model_name,
         std::vector<float> features,
-        uint64_t timeout_us = 50000
+        uint64_t timeout_us = 50000,
+        std::size_t batch_rows = 1
     );
 
     WorkerPoolMetrics metrics() const noexcept;
@@ -322,6 +324,7 @@ private:
     struct PendingTask {
         std::shared_ptr<const InferenceEngine> engine;
         std::vector<float> features;
+        std::size_t batch_rows{1};
         std::chrono::steady_clock::time_point submitted_at;
         std::chrono::steady_clock::time_point deadline;
         std::promise<WorkerResult> promise;

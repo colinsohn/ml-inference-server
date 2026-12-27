@@ -1,0 +1,217 @@
+{
+  "schema_version": 1,
+  "workers": 4,
+  "queue_capacity": 64,
+  "warmups_per_policy": 10,
+  "fixture": "repeated first golden row, synthetic model",
+  "model_sha256": "38e9640119578c7f89d000ad5cdd9c1ac3dd454107425e4aa9c95c6cf6968c96",
+  "golden_max_absolute_error": 2.983837127379374e-08,
+  "python": "3.12.16",
+  "machine": "x86_64",
+  "client_batch_policies": [
+    1,
+    4,
+    16
+  ],
+  "runs": [
+    {
+      "batch_rows": 1,
+      "items": 100,
+      "sla_compliant_items": 100,
+      "goodput_items_per_second": 757.1600078985014,
+      "requests": 100,
+      "concurrency": 1,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.13207248000003347,
+      "goodput_requests_per_second": 757.1600078985014,
+      "all_attempt_latency_ms": {
+        "p50": 1.0676069999817628,
+        "p95": 2.968670000086604,
+        "p99": 4.323170000020582
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 1,
+      "items": 100,
+      "sla_compliant_items": 100,
+      "goodput_items_per_second": 555.4096926281095,
+      "requests": 100,
+      "concurrency": 4,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.18004727199991066,
+      "goodput_requests_per_second": 555.4096926281095,
+      "all_attempt_latency_ms": {
+        "p50": 5.572782000058396,
+        "p95": 13.450289000047633,
+        "p99": 19.56081900004847
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 1,
+      "items": 100,
+      "sla_compliant_items": 100,
+      "goodput_items_per_second": 502.54253101630144,
+      "requests": 100,
+      "concurrency": 16,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.19898813299994345,
+      "goodput_requests_per_second": 502.54253101630144,
+      "all_attempt_latency_ms": {
+        "p50": 19.40111800001887,
+        "p95": 44.332277999956204,
+        "p99": 54.33506000008492
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 4,
+      "items": 400,
+      "sla_compliant_items": 400,
+      "goodput_items_per_second": 2492.3769249778056,
+      "requests": 100,
+      "concurrency": 1,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.16048936900006083,
+      "goodput_requests_per_second": 623.0942312444514,
+      "all_attempt_latency_ms": {
+        "p50": 1.1382640000192623,
+        "p95": 3.0772750000096494,
+        "p99": 6.050676000086241
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 4,
+      "items": 400,
+      "sla_compliant_items": 400,
+      "goodput_items_per_second": 3593.2483797174614,
+      "requests": 100,
+      "concurrency": 4,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.11131988600004661,
+      "goodput_requests_per_second": 898.3120949293653,
+      "all_attempt_latency_ms": {
+        "p50": 3.722175000007155,
+        "p95": 6.73303799999303,
+        "p99": 11.38476799997079
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 4,
+      "items": 400,
+      "sla_compliant_items": 400,
+      "goodput_items_per_second": 2495.7454247836363,
+      "requests": 100,
+      "concurrency": 16,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.16027275699991606,
+      "goodput_requests_per_second": 623.9363561959091,
+      "all_attempt_latency_ms": {
+        "p50": 17.48752699995748,
+        "p95": 32.720354000048246,
+        "p99": 38.93602900006954
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 16,
+      "items": 1600,
+      "sla_compliant_items": 1600,
+      "goodput_items_per_second": 7854.0345738719525,
+      "requests": 100,
+      "concurrency": 1,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.203716954000015,
+      "goodput_requests_per_second": 490.87716086699703,
+      "all_attempt_latency_ms": {
+        "p50": 1.576524000029167,
+        "p95": 3.9781000000402855,
+        "p99": 9.212101000002804
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 16,
+      "items": 1600,
+      "sla_compliant_items": 1600,
+      "goodput_items_per_second": 9199.256893228197,
+      "requests": 100,
+      "concurrency": 4,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.17392709199998535,
+      "goodput_requests_per_second": 574.9535558267623,
+      "all_attempt_latency_ms": {
+        "p50": 5.911399999945388,
+        "p95": 12.356326000031004,
+        "p99": 17.280600000049162
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    },
+    {
+      "batch_rows": 16,
+      "items": 1600,
+      "sla_compliant_items": 1600,
+      "goodput_items_per_second": 8316.596313197075,
+      "requests": 100,
+      "concurrency": 16,
+      "sla_ms": 200,
+      "outcomes": {
+        "success": 100
+      },
+      "sla_compliant_successes": 100,
+      "wall_seconds": 0.19238639700006388,
+      "goodput_requests_per_second": 519.7872695748172,
+      "all_attempt_latency_ms": {
+        "p50": 25.502835999986928,
+        "p95": 48.31157500007066,
+        "p99": 53.480098000022736
+      },
+      "scope": "Closed-loop finite run, new HTTP connection/request, no retries. Wall includes thread startup/join; request latency includes serialization/transport/validation. Goodput counts valid successful responses within client-observed SLA. Explicit ready client batches only; no coordinated-omission correction, automatic coalescing or production capacity claim.",
+      "batch_golden_max_absolute_error": 2.983837127379374e-08
+    }
+  ],
+  "limitations": "One finite fixed-order run/config, fixed admission settings and ready client batches; no automatic coalescing, realistic arrivals, statistical significance or production capacity claim."
+}
