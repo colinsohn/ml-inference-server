@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import platform
@@ -76,6 +77,23 @@ def snapshot(root, destination):
             'dirty': bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=no'], cwd=root))}
 
 
+def validate_artifact(name, data):
+    """Readable JSON alone is not evidence that the container met its contract."""
+    if not isinstance(data, dict):
+        raise ValueError(f'{name} artifact must be an object')
+    if name != 'container':
+        return
+    error = data.get('golden_max_absolute_error')
+    if (data.get('status') != 'passed' or data.get('runtime_uid') != '10001'
+            or data.get('read_only') is not True
+            or data.get('compiler_make_python_absent') is not True
+            or type(data.get('shutdown_exit_code')) is not int or data['shutdown_exit_code'] != 0
+            or type(data.get('image_bytes')) is not int or data['image_bytes'] <= 0
+            or type(error) not in (int, float) or not math.isfinite(error)
+            or not 0 <= error < 1e-6):
+        raise ValueError('container artifact failed runtime/parity/shutdown contract')
+
+
 def reproduce(output, *, root=ROOT, current_env=False, skip_container=False):
     output = Path(output)
     if not output.is_absolute():
@@ -120,7 +138,7 @@ def reproduce(output, *, root=ROOT, current_env=False, skip_container=False):
                 run_step(name, [python, '-B', 'scripts/' + script, *flags, '--output', str(artifact)],
                          source, output, receipt, env, timeout=600)
                 # A successful child must also leave a readable evidence artifact.
-                json.loads(artifact.read_text())
+                validate_artifact(name, json.loads(artifact.read_text()))
                 receipt['artifacts'][artifact.name] = digest(artifact)
             versions = output / 'versions.json'
             run_step('versions', [python, '-c',
