@@ -14,6 +14,11 @@ r = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(r)
 
 
+CONTAINER = {'status':'passed', 'runtime_uid':'10001', 'read_only':True,
+             'compiler_make_python_absent':True, 'shutdown_exit_code':0,
+             'image_bytes':1234, 'golden_max_absolute_error':1e-8}
+
+
 class ReproductionTests(unittest.TestCase):
     def test_nonzero_preserves_prior_steps_and_log(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,7 +81,7 @@ class ReproductionTests(unittest.TestCase):
         def fake_step(name, command, cwd, output, receipt, env, timeout=900):
             receipt['steps'].append({'name': name, 'status': 'passed'})
             if '--output' in command:
-                Path(command[command.index('--output') + 1]).write_text('{}')
+                Path(command[command.index('--output') + 1]).write_text(json.dumps(CONTAINER if name == 'container' else {}))
             if name == 'versions':
                 (output / 'versions.log').write_text('diagnostic warning\n')
                 (output / 'versions.json').write_text('{}')
@@ -109,7 +114,7 @@ class ReproductionTests(unittest.TestCase):
         def fake_step(name, command, cwd, output, receipt, env, timeout=900):
             receipt['steps'].append({'name': name, 'status': 'passed'})
             if '--output' in command:
-                Path(command[command.index('--output') + 1]).write_text('{}')
+                Path(command[command.index('--output') + 1]).write_text(json.dumps(CONTAINER if name == 'container' else {}))
             if name == 'versions':
                 (output / 'versions.log').write_text('diagnostic warning\n')
                 (output / 'versions.json').write_text('{}')
@@ -128,6 +133,38 @@ class ReproductionTests(unittest.TestCase):
             self.assertEqual(receipt['status'], 'failed')
             self.assertFalse(receipt['complete'])
             self.assertEqual(receipt['error']['type'], 'OSError')
+
+    def test_container_artifact_contract_rejects_incomplete_or_invalid_evidence(self):
+        r.validate_artifact('container', CONTAINER)
+        for value in ({}, [], None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                r.validate_artifact('container', value)
+        for key, value in [('status','failed'), ('runtime_uid','0'), ('read_only',1),
+                           ('compiler_make_python_absent',False), ('shutdown_exit_code',False),
+                           ('shutdown_exit_code',1), ('image_bytes',True), ('image_bytes',0),
+                           ('golden_max_absolute_error',float('nan')),
+                           ('golden_max_absolute_error',float('inf')),
+                           ('golden_max_absolute_error',-1), ('golden_max_absolute_error',1e-6)]:
+            bad = dict(CONTAINER, **{key:value})
+            with self.subTest(key=key,value=value), self.assertRaises(ValueError):
+                r.validate_artifact('container', bad)
+
+    def test_failed_container_json_cannot_complete_or_run_versions(self):
+        def fake_step(name, command, cwd, output, receipt, env, timeout=900):
+            receipt['steps'].append({'name':name,'status':'passed'})
+            if '--output' in command:
+                Path(command[command.index('--output')+1]).write_text(
+                    json.dumps({'status':'failed'} if name == 'container' else {}))
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp)/'receipt'
+            with patch.object(r,'snapshot',return_value={}), patch.object(r,'run_step',side_effect=fake_step):
+                self.assertEqual(r.reproduce(output,current_env=True),1)
+            receipt = json.loads((output/'receipt.json').read_text())
+            self.assertEqual(receipt['status'],'failed')
+            self.assertFalse(receipt['complete'])
+            self.assertFalse(receipt['release_authorized'])
+            self.assertEqual(receipt['steps'][-1]['name'],'container')
+            self.assertNotIn('container.json',receipt['artifacts'])
 
 
 if __name__ == '__main__':

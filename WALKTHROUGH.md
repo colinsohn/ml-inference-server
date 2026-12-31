@@ -70,3 +70,11 @@ notebook is required.
 Passing this walkthrough is technical evidence. Every receipt keeps
 `release_authorized: false` and `independent_review_required: true`. Day 21 final
 acceptance and the two-project capacity decision require separate review.
+
+Container evidence is validated after the subprocess exits: a readable JSON file
+alone is insufficient. The receipt must report passed status, uid10001, read-only
+runtime, absent compiler/Make/Python, integer zero shutdown status, positive integer
+image size and finite nonnegative golden error below1e-6. Incomplete, contradictory
+or non-object evidence fails the walkthrough before version collection. These are
+consistency checks of the existing real Docker gate, not signed attestation or
+independent release approval.
