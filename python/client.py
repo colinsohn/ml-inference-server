@@ -7,6 +7,15 @@ import urllib.parse
 import urllib.request
 
 
+def finite_number(value):
+    if type(value) not in (int, float):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
+
+
 class InferenceError(RuntimeError):
     def __init__(self, category, status=None):
         super().__init__(category)
@@ -45,7 +54,7 @@ class InferenceClient:
 
     def _request(self, features, timeout_ms, rows=1):
         values = list(features)
-        if (not values or any(type(x) not in (int, float) or not math.isfinite(x) for x in values)
+        if (not values or any(not finite_number(x) for x in values)
                 or type(timeout_ms) is not int or not 1 <= timeout_ms <= 60000):
             raise ValueError('features must be finite numbers and timeout_ms in [1,60000]')
         payload = json.dumps({'features': values, 'timeout_ms': timeout_ms}, allow_nan=False).encode()
@@ -74,8 +83,9 @@ class InferenceClient:
                     or len(probabilities) != self.output_dim * rows
                     or type(parsed.get('batch_rows', 1)) is not int
                     or parsed.get('batch_rows', 1) != rows
+                    or type(parsed.get('output_dim', self.output_dim)) is not int
                     or parsed.get('output_dim', self.output_dim) != self.output_dim
-                    or any(type(x) not in (int, float) or not math.isfinite(x) or not 0 <= x <= 1
+                    or any(not finite_number(x) or not 0 <= x <= 1
                            for x in probabilities)
                     or any(abs(sum(probabilities[i*self.output_dim:(i+1)*self.output_dim]) - 1) > 1e-5
                            for i in range(rows))):

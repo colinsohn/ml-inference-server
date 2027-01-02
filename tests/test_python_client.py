@@ -57,3 +57,24 @@ class ClientTests(unittest.TestCase):
             report = run_load(client, [1], requests=1, concurrency=1, sla_ms=200, batch_rows=4)
         self.assertEqual(report['sla_compliant_items'],4)
         self.assertEqual(report['goodput_items_per_second'],200)
+
+    def test_extreme_numbers_are_classified_and_not_sent(self):
+        client = InferenceClient('http://localhost','model',2)
+        with patch('urllib.request.OpenerDirector.open') as op:
+            with self.assertRaises(ValueError):
+                client.predict([10**400])
+            op.assert_not_called()
+            op.return_value.__enter__.return_value.read.return_value = json.dumps(
+                {'model':'model','probabilities':[10**400,0]}).encode()
+            with self.assertRaises(InferenceError) as error:
+                client.predict([1])
+            self.assertEqual(error.exception.category,'invalid_response')
+
+    def test_output_dimension_requires_integer_metadata(self):
+        client = InferenceClient('http://localhost','model',1)
+        for dim in (True,1.0,'1'):
+            with self.subTest(dim=dim), patch('urllib.request.OpenerDirector.open') as op:
+                op.return_value.__enter__.return_value.read.return_value = json.dumps(
+                    {'model':'model','output_dim':dim,'probabilities':[1]}).encode()
+                with self.assertRaises(InferenceError):
+                    client.predict([1])

@@ -76,3 +76,8 @@ saved report retains all nine configurations. One warm-cache finite run has
 coordinated omission/order effects, not sustained production capacity or a
 statistically significant scaling result. Day16 covers this explicit-client
 policy comparison; dynamic cross-request batching remains outside HTTP serving.
+
+Numeric validation rejects integers too large for finite transport/runtime numeric
+handling before opening a request. Oversized numeric response values are classified
+as `invalid_response`. Explicit `output_dim` metadata must be an integer, excluding
+booleans and floats; omitted legacy single-row metadata remains compatible.
